@@ -8,7 +8,7 @@ game: "persona"
 cover: "/covers/persona-6-director-kazuhisa-wada-looks-back-on-30-years-at-atlus-in-ig.jpg"
 date: 2026-11-28
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "IGN"
 sourceUrl: "https://www.ign.com/articles/the-past-present-and-future-of-persona-with-p-studio-head-kazuhisa-wada-ign30-interview"
 telegramMessageId: 1893
