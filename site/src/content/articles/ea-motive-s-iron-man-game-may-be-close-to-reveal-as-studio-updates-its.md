@@ -8,7 +8,7 @@ game: "iron-man"
 cover: "/covers/ea-motive-s-iron-man-game-may-be-close-to-reveal-as-studio-updates-its.jpg"
 date: 2026-11-29
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "Eurogamer"
 sourceUrl: "https://www.eurogamer.net/iron-man-game-awards-ea-motive"
 telegramMessageId: 1901
