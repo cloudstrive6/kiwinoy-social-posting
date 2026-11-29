@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/osaka-s-midosuji-runway-parade-fills-the-streets-with-doctor-dooms-and.jpg"
 date: 2026-11-29
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "TheDirect"
 sourceUrl: "https://thedirect.com/article/avengers-doomsday-parade-spider-man-captain-america-doctor-doom"
 telegramMessageId: 1915
