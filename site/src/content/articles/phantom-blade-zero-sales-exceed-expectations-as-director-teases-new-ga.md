@@ -8,7 +8,7 @@ game: "phantom-blade-zero"
 cover: "/covers/phantom-blade-zero-sales-exceed-expectations-as-director-teases-new-ga.jpg"
 date: 2026-11-30
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "Eurogamer"
 sourceUrl: "https://www.eurogamer.net/phantom-blade-zero-new-gameplay-content-stories"
 telegramMessageId: 1939
