@@ -12,6 +12,7 @@ draft: true
 sourceName: "TheDirect"
 sourceUrl: "https://thedirect.com/article/avengers-doomsday-doctor-doom-son-malachi-von-doom"
 telegramMessageId: 1879
+rejected: true
 ---
 
 Marvel Studios has released a new **Avengers: Doomsday** promo that quietly reveals the name of Doctor Doom's late child: **Malachi Von Doom**. The 30-second teaser places Steve Rogers in Latveria at a circular memorial structure inscribed "Beloved Son Malachi Von Doom."

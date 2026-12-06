@@ -12,6 +12,7 @@ draft: true
 sourceName: "PushSquare"
 sourceUrl: "https://www.pushsquare.com/features/poll-are-you-happy-with-your-ps-plus-essential-games-for-december-2026"
 telegramMessageId: 1894
+rejected: true
 ---
 
 The last **PS Plus Essential** lineup of 2026 is here, and it mixes skateboarding, anime brawling and survival horror. **Three titles** are up for grabs across **PS5 and PS4** in December: **Tony Hawk's Pro Skater 3 + 4**, **Dragon Ball XenoVerse 2** and **Amnesia: The Bunker**.
