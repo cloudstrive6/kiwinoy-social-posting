@@ -8,7 +8,7 @@ game: "back-4-blood-2"
 cover: "/covers/back-4-blood-2-leaks-via-steamdb-closed-beta-listing-days-before-the-g.jpg"
 date: 2026-12-08
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "PCGamer"
 sourceUrl: "https://www.pcgamer.com/games/fps/back-4-blood-2-leaked-by-steamdb-beta-test-listing/"
 telegramMessageId: 2013
