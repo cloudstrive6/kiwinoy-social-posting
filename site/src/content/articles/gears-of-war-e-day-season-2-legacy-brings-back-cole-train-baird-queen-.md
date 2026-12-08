@@ -12,6 +12,7 @@ draft: true
 sourceName: "Eurogamer"
 sourceUrl: "https://www.eurogamer.net/gears-of-war-eday-second-season-horde-characters"
 telegramMessageId: 1940
+rejected: true
 ---
 
 **Gears of War: E-Day** is leaning further into nostalgia with **Season 2: Legacy**, arriving **tomorrow**. To celebrate the series' **20th anniversary**, developer **The Coalition** is bringing back fan-favourite characters from the original Xbox 360 trilogy, alongside new maps, modes and a **fifth Horde Siege class**.
