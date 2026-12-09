@@ -8,6 +8,7 @@ game: "portal-2"
 cover: "/covers/valve-disables-portal-2-online-co-op-matchmaking-amid-reported-remote-.jpg"
 date: 2026-12-08
 author: "BOSS KG"
+featured: true
 draft: false
 sourceName: "PCGamer"
 sourceUrl: "https://www.pcgamer.com/games/puzzle/valve-disables-portal-2s-find-a-friend-matchmaking-and-it-sure-looks-like-a-newly-discovered-source-engine-exploit-is-to-blame/"
