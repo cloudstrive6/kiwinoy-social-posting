@@ -67,7 +67,82 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only this trusted, manually dispatched check can create encrypted Git blobs.
+  # All downstream operations retain the workflow's read-only repository token.
+  claims:
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/kiwinoy-social-posting' &&
+      (inputs.step == 'claims' || inputs.step == 'narrate' || inputs.step == 'render')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Identify unchecked paragraphs
+        id: eligibility
+        env:
+          GAME: ${{ inputs.game }}
+          MODE: ${{ inputs.step }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+        run: |
+          [[ "$GAME" =~ ^[A-Za-z0-9_-]+$ ]] || exit 1
+          if [ "$MODE" = "claims" ] || python tools/claims_check.py "$GAME" --needs; then
+            echo "check=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install claims dependencies only when needed
+        if: steps.eligibility.outputs.check == 'true'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg fonts-dejavu-core
+          npm install -g @anthropic-ai/claude-code
+          pip install --quiet "faster-whisper==1.1.1" cryptography
+      - name: Check claims with explicit frame and HUD evidence
+        if: steps.eligibility.outputs.check == 'true'
+        env:
+          GAME: ${{ inputs.game }}
+          MODE: ${{ inputs.step }}
+          ONLY: ${{ inputs.only }}
+          KG_SUBSCRIPTION_ONLY: "1"
+          KG_DEDICATED_BACKUP: "1"
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ secrets.SUBSCRIPTION_DISPATCH_TOKEN }}
+          RELAY_SOURCE_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APP_KEY: ${{ secrets.B2_APP_KEY }}
+        run: |
+          if [ "$MODE" = "claims" ]; then
+            python tools/claims_check.py "$GAME" --only "$ONLY"
+          else
+            # Preserve the existing final gate and its notification in analysis_narrate.py.
+            python tools/claims_check.py "$GAME" || true
+          fi
+      - name: Keep the claims report and local checks if B2 persistence is unavailable
+        if: always() && steps.eligibility.outputs.check == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis-claims-${{ inputs.game }}
+          path: |
+            output/analysis/*/claims.md
+            output/analysis/*/claims/*.json
+          if-no-files-found: ignore
+          retention-days: 14
+
   run:
+    needs: claims
+    if: >-
+      !cancelled() && inputs.step != 'claims' &&
+      (needs.claims.result == 'success' ||
+       (needs.claims.result == 'skipped' && inputs.step != 'narrate' && inputs.step != 'render'))
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:
@@ -144,6 +219,13 @@ jobs:
           python tools/voice_ab.py
       # Restore and save are split so a run whose render fails QC still keeps its paid narration
       # (2026-11-13: actions/cache only saved on success, so a QC fail re-recorded all of Wolverine v5).
+      - name: Restore this run's checked paragraphs before the existing gate
+        if: inputs.step == 'narrate' || inputs.step == 'render'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: analysis-claims-*
+          merge-multiple: true
+          path: output/analysis
       - name: Restore narration
         if: ${{ github.event.inputs.step == 'narrate' || github.event.inputs.step == 'render' }}
         uses: actions/cache/restore@v4
@@ -172,15 +254,7 @@ jobs:
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
-          if python tools/claims_check.py "$GAME" --needs; then
-            # unchecked paragraphs: judge them against the footage first (2026-11-23); the gate in
-            # analysis_narrate.py then stops before any credits if a footage claim is false or unclear
-            npm install -g @anthropic-ai/claude-code
-            pip install --quiet "faster-whisper==1.1.1"
-            python tools/claims_check.py "$GAME" || true
-          fi
           if [ -n "$KG_NARRATOR" ] && [ "$KG_NARRATOR" != "elevenlabs" ]; then
             # the backup's per-paragraph QC (Whisper) and its Modal client
             pip install --quiet "faster-whisper==1.1.1" "modal==1.6.4"
@@ -227,18 +301,6 @@ jobs:
         with:
           path: output/analysis/${{ github.event.inputs.game }}/segs
           key: segs-${{ github.event.inputs.game }}-${{ github.run_id }}
-      - name: Claims check against the footage (claims, 2026-11-23)
-        if: ${{ github.event.inputs.step == 'claims' }}
-        env:
-          GAME: ${{ github.event.inputs.game }}
-          ONLY: ${{ github.event.inputs.only }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          npm install -g @anthropic-ai/claude-code
-          pip install --quiet "faster-whisper==1.1.1"
-          python tools/claims_check.py "$GAME" --only "$ONLY"
       - name: Pronunciation test on the VoxCPM2 backup (voice-backup-say, 2026-11-24)
         if: ${{ github.event.inputs.step == 'voice-backup-say' }}
         env:

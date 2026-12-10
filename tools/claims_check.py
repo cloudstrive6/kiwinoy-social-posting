@@ -209,11 +209,16 @@ def judge(game: str, b: dict, clips: dict) -> dict:
         out = run_check(key, round(s, 1), round(e, 1), f"{game}/{b['id']}-{i + 1}")
         parts.append((out / "dialogue.txt").read_text(encoding="utf-8"))
         logs.append(log_excerpt(key, s, e))
-        sheets += [str(p.resolve()) for p in sorted(out.glob("sheet*.jpg")) + sorted(out.glob("hud*.jpg"))]
+        frames = sorted(out.glob("sheet*.jpg"))
+        hud = sorted(out.glob("hud*.jpg"))
+        if not frames or len(hud) != len(frames):
+            return {"claims": [], "error": "missing or incomplete frame and HUD evidence"}
+        sheets.extend(str(p.resolve()) for p in frames + hud)
     prompt = PROMPT.format(beat=b["id"], text=strip_tags(b.get("tts") or b.get("text") or ""), pad=PAD,
                            ranges="\n\n".join(parts) or "(no footage)", logs="\n\n".join(logs) or "(none)",
                            facts=footage_facts([k for k, _, _ in rs]), sheets="\n".join(sheets) or "(none)")
-    reply = claude_code.run(prompt, model=MODEL, allowed_tools="Read", timeout=900)
+    reply = claude_code.run(prompt, model=MODEL, allowed_tools="Read", timeout=900,
+                            images=sheets, paid_fallback=False)
     m = re.search(r"\{.*\}", reply, re.S)
     try:
         res = json.loads(m.group(0)) if m else {"claims": [], "error": reply[:500]}
@@ -223,7 +228,7 @@ def judge(game: str, b: dict, clips: dict) -> dict:
         why = invalid(res, strip_tags(b.get("tts") or b.get("text") or ""))
         if why:
             res["error"] = why  # never cached, so the paragraph stays "not checked" and the gate stays shut
-    res.update(beat=b["id"], sig=beat_sig(b, game), model=MODEL, version=VERSION,
+    res.update(beat=b["id"], sig=beat_sig(b, game), model=claude_code.last_provider() or MODEL, version=VERSION,
                made=time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()))
     return res
 

@@ -224,6 +224,69 @@ class Fallback(unittest.TestCase):
             for call in calls:
                 self.assertIn("images", [k.arg for k in call.keywords], file)
 
+    def test_analysis_workflow_keeps_blob_permission_isolated(self):
+        cfg = yaml.safe_load(Path(".github/workflows/analysis-longform.yml").read_text(encoding="utf8"))
+        checks, downstream = cfg["jobs"]["claims"], cfg["jobs"]["run"]
+        self.assertEqual(cfg["permissions"], {"contents":"read"})
+        self.assertEqual(checks["permissions"], {"contents":"write"})
+        self.assertFalse(checks["steps"][0]["with"]["persist-credentials"])
+        self.assertIn("refs/heads/main", checks["if"])
+        self.assertIn("cloudstrive6/kiwinoy-social-posting", checks["if"])
+        self.assertEqual(downstream["needs"], "claims")
+        self.assertNotIn("RELAY_SOURCE_TOKEN", str(downstream))
+        self.assertNotIn("SUBSCRIPTION_DISPATCH_TOKEN", str(downstream))
+        self.assertNotIn("ANTHROPIC_API_KEY", str(checks))
+        self.assertNotIn("ELEVENLABS_API_KEY", str(checks))
+        self.assertNotIn("analysis_narrate.py "+chr(34), str(checks))
+        self.assertNotIn("analysis_render.py", str(checks))
+        judge, = [step for step in checks["steps"] if "SUBSCRIPTION_DISPATCH_TOKEN" in step.get("env", {})]
+        self.assertEqual(judge["env"]["KG_SUBSCRIPTION_ONLY"], "1")
+        self.assertIn("github.token", judge["env"]["RELAY_SOURCE_TOKEN"])
+        self.assertIn('--only "$ONLY"', judge["run"])
+
+    def test_claims_relay_and_reviewer_see_identical_ordered_evidence(self):
+        from tools import claims_check as claims
+        import footage_check
+        from unittest.mock import Mock
+        case = {"id":"p1","text":"fixture","shots":[{"clip":"1","in":0,"out":1}]}
+        clips = {"1":{"key":"fixture","seconds":10}}
+        evidence = Mock()
+        evidence.__truediv__ = Mock(return_value=Mock(read_text=Mock(return_value="dialogue")))
+        evidence.glob.side_effect = [[Path("sheet2.jpg"), Path("sheet1.jpg")],
+                                     [Path("hud1.jpg"), Path("hud2.jpg")]]
+        self.ask.side_effect = [json.dumps({"claims":[{"kind":"footage","text":"fixture","verdict":"unclear"}]}),
+                                review()]
+        with patch.object(footage_check, "run_check", return_value=evidence), \
+                patch.object(claims, "log_excerpt", return_value=""), \
+                patch.object(claims, "footage_facts", return_value=""), \
+                patch.object(claims, "beat_sig", return_value="fixture"), \
+                patch.object(Path, "resolve", lambda p, **kw:p):
+            result = claims.judge("game", case, clips)
+        self.assertEqual(result["claims"][0]["verdict"], "unclear")
+        self.assertEqual(result["model"], "codex-private-reviewed")
+        self.assertEqual(self.ask.call_count, 2)
+        for call in self.ask.call_args_list:
+            self.assertEqual(call.kwargs["images"], ("sheet1.jpg","sheet2.jpg","hud1.jpg","hud2.jpg"))
+            self.assertFalse(call.kwargs["search"])
+        self.call.return_value = subprocess.CompletedProcess([], 0, '{"result":"ok"}', "")
+        self.assertEqual(client.run("fixture"), "ok")
+        self.assertIsNone(client.last_provider())
+
+    def test_incomplete_frame_evidence_cannot_be_approved(self):
+        from tools import claims_check as claims
+        import footage_check
+        from unittest.mock import Mock
+        case = {"id":"p1","text":"fixture","shots":[{"clip":"1","in":0,"out":1}]}
+        evidence = Mock()
+        evidence.__truediv__ = Mock(return_value=Mock(read_text=Mock(return_value="dialogue")))
+        evidence.glob.side_effect = [[Path("sheet1.jpg")], []]
+        with patch.object(footage_check, "run_check", return_value=evidence), \
+                patch.object(claims, "log_excerpt", return_value=""):
+            result = claims.judge("game", case, {"1":{"key":"fixture","seconds":10}})
+        self.assertIn("incomplete", result["error"])
+        self.call.assert_not_called()
+        self.ask.assert_not_called()
+
     def test_workflow(self):
         job = yaml.safe_load(Path(".github/workflows/reels.yml").read_text(encoding="utf8"))["jobs"]["reel"]
         self.assertEqual(job["env"]["KG_SUBSCRIPTION_ONLY"], "1")

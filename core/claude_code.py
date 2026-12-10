@@ -15,6 +15,7 @@ Install the CLI with:  npm install -g @anthropic-ai/claude-code
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 import os
 import re
 import shutil
@@ -25,6 +26,14 @@ from pathlib import Path
 from typing import Optional
 
 from core.config import CONFIG
+
+
+# Claims checks may run in parallel. Never attribute a relay decision to Claude.
+_last_provider = ContextVar("kg_last_provider", default=None)
+
+
+def last_provider():
+    return _last_provider.get()
 
 
 class ClaudeCodeError(RuntimeError):
@@ -290,6 +299,7 @@ def run(
     elif web:
         cmd += ["--allowedTools", "WebSearch,WebFetch"]
 
+    _last_provider.set(None)
     # Build the auth attempts in priority order.
     attempts: list[tuple[str, dict]] = []
     if _oauth_token():
@@ -300,7 +310,9 @@ def run(
         try:
             return _invoke(cmd, prompt, attempts[0][1], timeout)
         except _Quota:
-            return _reviewed_codex(prompt, timeout, web, allowed_tools, images)
+            answer = _reviewed_codex(prompt, timeout, web, allowed_tools, images)
+            _last_provider.set("codex-private-reviewed")
+            return answer
         except subprocess.TimeoutExpired as exc:
             raise ClaudeCodeError("Claude timed out") from exc
     if _anthropic_key() and paid_fallback:  # paid_fallback=False: subscription only (fact checks, 2026-11-23)
