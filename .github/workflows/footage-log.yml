@@ -54,28 +54,27 @@ jobs:
           pip install -r requirements.txt
           pip install --quiet "faster-whisper==1.1.1"
           npm install -g @anthropic-ai/claude-code
-      - name: Enable this workflow's dedicated Codex backup when configured
+      - name: Enable the private subscription relay when configured
         if: github.ref == 'refs/heads/main'
         uses: ./.github/actions/kg-codex
         continue-on-error: true
-        with:
-          login: ${{ secrets.CODEX_AUTH_KG_FOOTAGE_LOG }}
+        env:
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/kiwinoy-social-posting' && secrets.SUBSCRIPTION_DISPATCH_TOKEN || '' }}
+
+      - name: Install private relay transport dependencies
+        if: env.KG_DEDICATED_BACKUP == '1'
+        continue-on-error: true
+        run: python -m pip install cryptography requests
 
       - name: Log clips without a log
         env:
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/kiwinoy-social-posting' && secrets.SUBSCRIPTION_DISPATCH_TOKEN || '' }}
+          RELAY_SOURCE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/kiwinoy-social-posting' && github.token || '' }}
           KEYS: ${{ github.event.inputs.keys }}
         run: |
           if [ -n "$KEYS" ]; then python tools/footage_log.py --keys "$KEYS" --max 10
           else python tools/footage_log.py $GAMES --max "$MAX" | tee log-run.txt; fi
 
-      - name: Save this workflow's login if refreshed
-        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
-        uses: ./.github/actions/kg-codex
-        continue-on-error: true
-        with:
-          rotate: 'true'
-        env:
-          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}
 
       # CHAIN (2026-11-25): GitHub fired the 2-hourly schedule only twice in a day, so coverage crawled
       # (fact cards need a log, and YouTube Shorts slots were skipping). While clips are left, this run

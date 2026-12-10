@@ -95,15 +95,22 @@ jobs:
       - name: Install Claude Code CLI (caption + hook)
         run: npm install -g @anthropic-ai/claude-code
 
-      - name: Enable this workflow's dedicated Codex backup when configured
+      - name: Enable the private subscription relay when configured
         if: github.ref == 'refs/heads/main'
         uses: ./.github/actions/kg-codex
         continue-on-error: true
-        with:
-          login: ${{ secrets.CODEX_AUTH_KG_TIKTOK }}
+        env:
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/kiwinoy-social-posting' && secrets.SUBSCRIPTION_DISPATCH_TOKEN || '' }}
+
+      - name: Install private relay transport dependencies
+        if: env.KG_DEDICATED_BACKUP == '1'
+        continue-on-error: true
+        run: python -m pip install cryptography requests
 
       - name: Render + publish the TLOU2 TikTok reel
         env:
+          SUBSCRIPTION_DISPATCH_TOKEN: ${{ github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/kiwinoy-social-posting' && secrets.SUBSCRIPTION_DISPATCH_TOKEN || '' }}
+          RELAY_SOURCE_TOKEN: ${{ github.ref == 'refs/heads/main' && github.repository == 'cloudstrive6/kiwinoy-social-posting' && github.token || '' }}
           # Free text goes through env vars, never pasted into the script (no shell injection).
           IN_CLIP: ${{ github.event.inputs.clip }}
           IN_HOOK: ${{ github.event.inputs.hook }}
@@ -131,12 +138,3 @@ jobs:
           path: output/
           retention-days: 14
           if-no-files-found: ignore
-
-      - name: Save this workflow's login if refreshed
-        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
-        uses: ./.github/actions/kg-codex
-        continue-on-error: true
-        with:
-          rotate: 'true'
-        env:
-          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}

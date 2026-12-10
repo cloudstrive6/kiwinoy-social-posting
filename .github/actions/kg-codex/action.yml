@@ -1,54 +1,12 @@
-name: KG dedicated workflow login
-description: Prepare or save the current serialized workflow's own ChatGPT session
-inputs:
-  login:
-    description: Dedicated ChatGPT login, supplied only during preparation
-    required: false
-    default: ''
-  rotate:
-    description: Save a changed session after the workflow
-    required: false
-    default: 'false'
+name: KG private subscription relay
+description: Enable the subscription-only client when this trusted run has a dispatch token
 runs:
   using: composite
   steps:
-    - name: Validate the dedicated subscription
-      if: inputs.rotate != 'true' && inputs.login != ''
+    - name: Check relay availability without persisting credentials
       shell: bash
-      env:
-        KG_AUTH: ${{ inputs.login }}
       run: |
-        set -euo pipefail
-        if ! printf '%s' "$KG_AUTH" | jq -e 'type == "object" and .auth_mode == "chatgpt" and (.tokens.refresh_token | type == "string" and length > 0) and (.tokens.access_token | type == "string" and length > 0) and (.OPENAI_API_KEY == null)' >/dev/null 2>&1; then
-          echo "::warning::Invalid dedicated KG login. Leaving the original workflow unchanged."
-          exit 0
-        fi
-        umask 077
-        home=$(mktemp -d "$RUNNER_TEMP/kg-login.XXXXXXXX")
-        printf '%s' "$KG_AUTH" > "$home/auth.json"
-        sha256sum "$home/auth.json" > "$home/original.sha256"
-        printf 'KG_CODEX_HOME=%s\nKG_SUBSCRIPTION_ONLY=1\nKG_DEDICATED_BACKUP=1\n' "$home" >> "$GITHUB_ENV"
-    - name: Install the fallback client
-      if: inputs.rotate != 'true' && env.KG_CODEX_HOME != ''
-      shell: bash
-      continue-on-error: true
-      run: npm install -g @openai/codex
-    - name: Save only this workflow's rotated login
-      if: inputs.rotate == 'true' && env.KG_CODEX_HOME != ''
-      shell: bash
-      env:
-        WORKFLOW_REF: ${{ github.workflow_ref }}
-      run: |
-        set -euo pipefail
-        if sha256sum -c --status "$KG_CODEX_HOME/original.sha256"; then exit 0; fi
-        file=${WORKFLOW_REF%@*}
-        file=${file##*/}
-        slug=${file%.yml}
-        [[ "$slug" =~ ^[a-z0-9-]+$ ]] || exit 1
-        name="CODEX_AUTH_KG_${slug^^}"
-        name=${name//-/_}
-        if [ -z "${GH_TOKEN:-}" ] ||
-           ! jq -e '.auth_mode == "chatgpt" and (.tokens.refresh_token | length > 0) and (.OPENAI_API_KEY == null)' "$KG_CODEX_HOME/auth.json" >/dev/null 2>&1 ||
-           ! gh secret set "$name" --repo "$GITHUB_REPOSITORY" < "$KG_CODEX_HOME/auth.json"; then
-          echo "::warning::Refresh not saved. Reseed $name for this workflow."
+        if [ -n "$SUBSCRIPTION_DISPATCH_TOKEN" ]; then
+          echo "KG_SUBSCRIPTION_ONLY=1" >> "$GITHUB_ENV"
+          echo "KG_DEDICATED_BACKUP=1" >> "$GITHUB_ENV"
         fi

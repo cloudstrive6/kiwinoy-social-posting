@@ -3,9 +3,11 @@ import json
 import os
 import subprocess
 import tempfile
+import sys
+from types import ModuleType
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -21,23 +23,14 @@ def quota():
                    "usage": "x" * 2500}, 1)
 
 
-def reply(search=False, text="ok"):
-    records = []
-    if search:
-        records.append({"type": "item.completed", "item": {"type": "web_search", "query": "check"}})
-    records.extend([{"type": "item.completed", "item": {"type": "agent_message", "text": text}},
-                    {"type": "turn.completed"}])
-    return subprocess.CompletedProcess([], 0, "\n".join(map(json.dumps, records)), "")
-
-
-def review(search=False, passed=True):
-    return reply(search, json.dumps({"verdict": "pass" if passed else "revise",
-                                     "reason": "" if passed else "unsupported detail"}))
+def review(passed=True):
+    return json.dumps({"verdict": "pass" if passed else "revise",
+                       "reason": "" if passed else "unsupported detail"})
 
 
 class Fallback(unittest.TestCase):
     def setUp(self):
-        for p in [patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "1", "KG_CODEX_HOME": "/test", "GITHUB_JOB": "test",
+        for p in [patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "1", "SUBSCRIPTION_DISPATCH_TOKEN": "dummy", "RELAY_SOURCE_TOKEN": "dummy", "GITHUB_JOB": "test",
                                           "CLAUDE_CODE_OAUTH_TOKEN": "dummy", "ANTHROPIC_API_KEY": "dummy",
                                           "OPENAI_API_KEY": "dummy", "POSTFORME_API_KEY": "dummy"}),
                   patch.object(Path, "is_file", return_value=True)]:
@@ -47,19 +40,26 @@ class Fallback(unittest.TestCase):
         self.call = p.start()
         self.addCleanup(p.stop)
 
+        relay = ModuleType("core.private_relay")
+        self.ask = relay.ask = Mock()
+        p = patch.dict(sys.modules, {"core.private_relay": relay})
+        p.start()
+        self.addCleanup(p.stop)
+        self.call.return_value = quota()
+
     def test_primary(self):
         self.call.return_value = result({"result": "usage limit explained"})
         self.assertEqual(client.run("p"), "usage limit explained")
         self.assertEqual(self.call.call_count, 1)
 
     def test_quota_and_isolated_environment(self):
-        self.call.side_effect = [quota(), reply(), review()]
+        self.ask.side_effect = ["ok", review()]
         self.assertEqual(client.run("p"), "ok")
-        cmd = self.call.call_args.args[0]
-        self.assertIn("read-only", cmd)
-        self.assertIn('web_search="disabled"', cmd)
-        self.assertIn("features.shell_tool=false", cmd)
-        self.assertEqual(set(self.call.call_args.kwargs["env"]), {"HOME", "CODEX_HOME", "PATH", "LANG"})
+        self.assertEqual(self.call.call_count, 1)
+        self.assertEqual(self.ask.call_count, 2)
+        self.assertNotIn("SUBSCRIPTION_DISPATCH_TOKEN", self.call.call_args.kwargs["env"])
+        self.assertNotIn("RELAY_SOURCE_TOKEN", self.call.call_args.kwargs["env"])
+        self.assertTrue(all(not c.kwargs["search"] for c in self.ask.call_args_list))
 
     def test_bad_login_timeout_and_rate_limit_do_not_switch(self):
         for error in [result({"result": "invalid login"}, 1), result({"result": "rate_limit"}, 1),
@@ -71,64 +71,67 @@ class Fallback(unittest.TestCase):
             self.assertEqual(self.call.call_count, 1)
 
     def test_verified_research(self):
-        self.call.side_effect = [quota(), reply(True), review(True)]
+        self.ask.side_effect = ["ok", review()]
         self.assertEqual(client.run("p", web=True), "ok")
-        self.assertIn('web_search="live"', self.call.call_args.args[0])
+        self.assertEqual([c.kwargs["search"] for c in self.ask.call_args_list], [True, True])
 
     def test_no_search_no_verdict(self):
-        self.call.side_effect = [quota(), reply(), review()]
-        with self.assertRaisesRegex(client.ClaudeCodeError, "missing required search"):
+        self.ask.side_effect = RuntimeError("missing required search")
+        with self.assertRaises(client.ClaudeCodeError):
             client.run("p", web=True)
+        self.assertEqual(self.ask.call_count, 1)
 
-    def test_missing_login(self):
-        del os.environ["KG_CODEX_HOME"]
-        self.call.side_effect = [quota()]
-        with self.assertRaisesRegex(client.ClaudeCodeError, "CODEX_AUTH_KG"):
+    def test_missing_dispatch(self):
+        del os.environ["SUBSCRIPTION_DISPATCH_TOKEN"]
+        with self.assertRaisesRegex(client.ClaudeCodeError, "not configured"):
             client.run("p")
+        self.ask.assert_not_called()
 
     def test_images_are_explicit(self):
-        self.call.side_effect = [quota(), reply(), review()]
+        self.ask.side_effect = ["ok", review()]
         with patch.object(Path, "resolve", return_value=Path("frame.jpg")):
             self.assertEqual(client.run("p", allowed_tools="Read", images=["frame.jpg"]), "ok")
-        self.assertIn("--image", self.call.call_args.args[0])
+        self.assertEqual([c.kwargs["images"] for c in self.ask.call_args_list],
+                         [("frame.jpg",), ("frame.jpg",)])
 
     def test_failed_backup_does_not_retry_paid(self):
-        self.call.side_effect = [quota(), result({}, 1)]
-        with self.assertRaises(client.ClaudeCodeError):
+        self.ask.side_effect = RuntimeError("do not echo private details")
+        with self.assertRaises(client.ClaudeCodeError) as ctx:
             client.run("p")
-        self.assertEqual(self.call.call_count, 2)
+        self.assertNotIn("private details", str(ctx.exception))
+        self.assertEqual(self.call.call_count, 1)
+        self.assertEqual(self.ask.call_count, 1)
 
     def test_separate_review(self):
-        self.call.side_effect = [quota(), reply(text="original"), review()]
+        self.ask.side_effect = ["original", review()]
         self.assertEqual(client.run("p"), "original")
-        writer, critic = self.call.call_args_list[-2:]
-        self.assertNotEqual(writer.kwargs["cwd"], critic.kwargs["cwd"])
-        self.assertIn("--ephemeral", critic.args[0])
-        self.assertIn("independent editorial reviewer", critic.kwargs["input"])
-        self.assertIn('"candidate": "original"', critic.kwargs["input"])
+        writer, critic = self.ask.call_args_list
+        self.assertNotEqual(writer.args[0], critic.args[0])
+        self.assertIn("independent editorial reviewer", critic.args[0])
+        self.assertIn('"candidate": "original"', critic.args[0])
 
     def test_fresh_review_after_one_revision(self):
-        self.call.side_effect = [quota(), reply(text="draft"), review(passed=False),
-                                 reply(text="edited"), review()]
+        self.ask.side_effect = ["draft", review(False), "edited", review()]
         self.assertEqual(client.run("p"), "edited")
-        self.assertIn("unsupported detail", self.call.call_args_list[-2].kwargs["input"])
-        self.assertNotIn("unsupported detail", self.call.call_args.kwargs["input"])
-        self.assertEqual(self.call.call_count, 5)
+        self.assertIn("unsupported detail", self.ask.call_args_list[-2].args[0])
+        self.assertNotIn("unsupported detail", self.ask.call_args.args[0])
+        self.assertEqual(self.ask.call_count, 4)
 
     def test_second_rejection_stops(self):
-        self.call.side_effect = [quota(), reply(), review(passed=False), reply(), review(passed=False)]
+        self.ask.side_effect = ["draft", review(False), "edited", review(False)]
         with self.assertRaises(client._ReviewFailed):
             client.run("p")
-        self.assertEqual(self.call.call_count, 5)
+        self.assertEqual(self.ask.call_count, 4)
 
     def test_reviewer_needs_own_search(self):
-        self.call.side_effect = [quota(), reply(True), review(False)]
-        with self.assertRaisesRegex(client.ClaudeCodeError, "missing required search"):
+        self.ask.side_effect = ["ok", RuntimeError("missing required search")]
+        with self.assertRaises(client.ClaudeCodeError):
             client.run("p", web=True)
+        self.assertTrue(self.ask.call_args.kwargs["search"])
 
     def test_review_rejects_malformed_or_missing_verdict(self):
         for text in ["pass", "{}", '{"verdict":"pass","reason":"unverified"}', 'null']:
-            self.call.side_effect = [quota(), reply(), reply(text=text)]
+            self.ask.side_effect = ["ok", text]
             with self.assertRaises(client._ReviewFailed):
                 client.run("p")
 
@@ -137,7 +140,7 @@ class Fallback(unittest.TestCase):
                 "GITHUB_JOB": "reel", "GITHUB_REPOSITORY": "example/test", "GITHUB_RUN_ID": "41",
                 "RUNNER_TEMP": tmp}), patch("core.notify.telegram", return_value=True) as send:
             for _ in range(2):
-                self.call.side_effect = [quota(), subprocess.TimeoutExpired("codex", 20)]
+                self.ask.side_effect = RuntimeError("relay unavailable")
                 with self.assertRaises(client.ClaudeCodeError):
                     client.run("not for logs")
             self.assertEqual(send.call_count, 2)
@@ -147,7 +150,7 @@ class Fallback(unittest.TestCase):
 
     def test_no_smoke_or_normal_alerts(self):
         with patch("core.notify.telegram") as send:
-            self.call.side_effect = [quota(), reply(), review()]
+            self.ask.side_effect = ["ok", review()]
             self.assertEqual(client.run("p"), "ok")
             with patch.dict(os.environ, {"GITHUB_JOB": "reel"}):
                 self.call.side_effect = [result({"result": "ordinary"})]
@@ -155,12 +158,12 @@ class Fallback(unittest.TestCase):
             send.assert_not_called()
 
     def test_reviewer_unavailable_withholds_candidate(self):
-        self.call.side_effect = [quota(), reply(), result({}, 1)]
+        self.ask.side_effect = ["ok", RuntimeError("reviewer unavailable")]
         with self.assertRaises(client.ClaudeCodeError):
             client.run("p")
-        self.assertEqual(self.call.call_count, 3)
+        self.assertEqual(self.ask.call_count, 2)
 
-    def test_dedicated_jobs_have_separate_logins_and_serialization(self):
+    def test_relay_jobs_are_main_only_and_serialized(self):
         expected = set("""analysis-shorts-release carousels commentary fact-topup ff7
             footage-log frame-test ig-poller longform post quotes ready-reels site-articles
             threads-footage threads-image threads tiktok trends twitch-clips""".split())
@@ -177,38 +180,34 @@ class Fallback(unittest.TestCase):
             self.assertFalse(workflow["concurrency"]["cancel-in-progress"])
             groups.add(group)
             job, = workflow["jobs"].values()
-            setup, save = [step for step in job["steps"] if step.get("uses") == "./.github/actions/kg-codex"]
-            key = "CODEX_AUTH_KG_" + f.stem.upper().replace("-", "_")
-            self.assertEqual(setup["with"]["login"], "$"+"{{ secrets." + key + " }}")
-            self.assertNotIn("CODEX_AUTH_WRITE_TOKEN", str(setup))
-            self.assertEqual(save["with"], {"rotate": "true"})
-            self.assertIn("env.KG_CODEX_HOME != ''", save["if"])
+            setup, = [step for step in job["steps"] if step.get("uses") == "./.github/actions/kg-codex"]
             self.assertIn("refs/heads/main", setup["if"])
-            self.assertIn("refs/heads/main", save["if"])
             self.assertTrue(setup["continue-on-error"])
-            self.assertTrue(save["continue-on-error"])
-            self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", str(job))
-            if f.stem == "footage-log":
-                self.assertLess(src.index("rotate: 'true'"), src.index("gh workflow run footage-log.yml"))
+            callers = [step for step in job["steps"] if "RELAY_SOURCE_TOKEN" in step.get("env", {})]
+            self.assertTrue(callers, f.stem)
+            for step in callers:
+                for key in ["SUBSCRIPTION_DISPATCH_TOKEN", "RELAY_SOURCE_TOKEN"]:
+                    self.assertIn("refs/heads/main", step["env"][key])
+                    self.assertIn("cloudstrive6/kiwinoy-social-posting", step["env"][key])
+                self.assertIn("github.token", step["env"]["RELAY_SOURCE_TOKEN"])
+            self.assertIn("cryptography", src)
             if f.stem == "ig-poller":
                 self.assertIn("steps.check.outputs", setup["if"])
             if f.stem == "analysis-shorts-release":
                 self.assertIn("fallback_slot != ''", setup["if"])
         self.assertEqual(names, expected)
 
-    def test_unseeded_composite_does_not_install_or_enable(self):
-        path = Path(".github/actions/kg-codex/action.yml")
-        validate, install, save = yaml.safe_load(path.read_text(encoding="utf8"))["runs"]["steps"]
-        self.assertIn("inputs.login != ''", validate["if"])
-        self.assertLess(validate["run"].index("exit 0"), validate["run"].index("KG_SUBSCRIPTION_ONLY=1"))
-        self.assertIn('auth_mode == "chatgpt"', validate["run"])
-        self.assertIn("env.KG_CODEX_HOME != ''", install["if"])
-        self.assertIn("inputs.rotate == 'true'", save["if"])
-        self.assertNotIn("GH_TOKEN", str(validate))
+    def test_public_workflows_never_load_subscription_credentials(self):
+        action = Path(".github/actions/kg-codex/action.yml").read_text(encoding="utf8")
+        self.assertIn('if [ -n "$SUBSCRIPTION_DISPATCH_TOKEN" ]', action)
+        self.assertNotIn("gh secret", action)
+        for src in [action] + [p.read_text(encoding="utf8") for p in Path(".github/workflows").glob("*.yml")]:
+            for blocked in ("CODEX_AUTH", "auth.json", "@openai/codex", "CODEX_HOME"):
+                self.assertNotIn(blocked, src)
 
     def test_unseeded_normal_claude_remains_available(self):
         del os.environ["KG_SUBSCRIPTION_ONLY"]
-        del os.environ["KG_CODEX_HOME"]
+        del os.environ["SUBSCRIPTION_DISPATCH_TOKEN"]
         self.call.return_value = result({"result": "normal"})
         self.assertEqual(client.run("p"), "normal")
         self.assertEqual(self.call.call_count, 1)
@@ -230,11 +229,11 @@ class Fallback(unittest.TestCase):
         self.assertEqual(job["env"]["KG_SUBSCRIPTION_ONLY"], "1")
         self.assertNotIn("ANTHROPIC_API_KEY", job["env"])
         self.assertNotIn("OPENAI_API_KEY", job["env"])
-        self.assertNotIn("CODEX_AUTH_KG", job["env"])
         self.assertEqual(job["if"], "inputs.fallback_smoke != true")
         smoke = yaml.safe_load(Path(".github/workflows/reels.yml").read_text(encoding="utf8"))["jobs"]["fallback-smoke"]
         self.assertIn("refs/heads/main", smoke["if"])
         self.assertEqual(smoke["permissions"], {"contents": "read"})
         self.assertFalse(smoke["steps"][0]["with"]["persist-credentials"])
         self.assertNotIn("python run.py", str(smoke))
-        self.assertNotIn("CODEX_AUTH_WRITE_TOKEN", str(smoke))
+        self.assertNotIn("RELAY_SOURCE_TOKEN", str(smoke))
+        self.assertIn("SUBSCRIPTION_DISPATCH_TOKEN", str(smoke))
