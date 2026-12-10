@@ -1,4 +1,5 @@
 name: KiwinoyGamer Auto-Reels
+run-name: "${{ (inputs.fallback_smoke == true || inputs.dry_run == 'true') && '[no-post] KG rehearsal' || 'KiwinoyGamer Auto-Reels' }}"
 
 # Renders + publishes 6 GAMEPLAY reels per day, spread evenly (every 4 hours).
 # Footage-driven (Spider-Man etc.); each SKIPS if no footage. (PHT = UTC+8.)
