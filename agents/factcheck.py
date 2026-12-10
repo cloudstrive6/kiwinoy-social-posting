@@ -96,6 +96,8 @@ def review(
             verdict = str(data.get("verdict", "")).lower().strip()
             issues = data.get("issues", []) or []
             if verdict not in ("pass", "fail"):
+                if claude_code._subscription_only():
+                    raise ValueError("Missing explicit fact-check verdict")
                 verdict = "fail" if issues else "pass"
             return {"verdict": verdict, "issues": issues}
         except Exception as e:  # timeout / outage / parse error -> retry once

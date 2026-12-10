@@ -10,6 +10,7 @@ caption.txt / threads.txt, image.png / reel.mp4, result.json).
 from __future__ import annotations
 
 import json
+import os
 import random
 from datetime import datetime, timezone
 from pathlib import Path        # module-level: --clip (local file) raised NameError without it
@@ -364,6 +365,9 @@ def _factcheck_ok(text: str, brief: dict[str, Any], provider: str, log) -> bool:
         log("Fact-check: PASS")
         return True
     if verdict == "error":
+        if os.environ.get("KG_SUBSCRIPTION_ONLY") == "1":
+            log("Fact-check unavailable. Holding this item.")
+            return False
         log(f"Fact-check could not run ({issues}); publishing anyway")
         return True  # fail-open on checker error so infra issues don't halt posting
     log(f"Fact-check: FAIL -> {issues or 'unspecified'}")

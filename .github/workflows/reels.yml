@@ -35,6 +35,10 @@ on:
     - cron: "30 0,8,16 * * *"
   workflow_dispatch:
     inputs:
+      fallback_smoke:
+        description: "Test subscription fallback only (no production or publishing)"
+        type: boolean
+        default: false
       slot:
         description: "Reel slot id to run (1-6)"
         required: true
@@ -59,15 +63,61 @@ permissions:
   actions: write     # lets the last step dispatch the 4K60 long-form uploader (longform.yml)
 
 jobs:
+  fallback-smoke:
+    if: inputs.fallback_smoke == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    env:
+      KG_SUBSCRIPTION_ONLY: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install PyYAML python-dotenv
+      - run: python -B -m unittest discover -s tests -p test_kg_fallback.py
+      - run: npm install -g @openai/codex
+      - name: Simulated quota, real Codex, fixed response
+        env:
+          KG_AUTH: ${{ secrets.CODEX_AUTH_KG }}
+        run: |
+          umask 077
+          export KG_CODEX_HOME=$(mktemp -d "$RUNNER_TEMP/kg-test.XXXXXXXX")
+          printf '%s' "$KG_AUTH" | jq -e '.auth_mode == "chatgpt" and (.tokens.refresh_token | length > 0) and (.OPENAI_API_KEY == null)' >/dev/null 2>&1
+          printf '%s' "$KG_AUTH" > "$KG_CODEX_HOME/auth.json"
+          unset KG_AUTH
+          python - <<'PY'
+          import subprocess
+          from unittest.mock import patch
+          from core import claude_code
+          original = subprocess.run
+          def simulate(cmd, **options):
+              if cmd[0] == "codex":
+                  return original(cmd, **options)
+              assert "--output-format" in cmd
+              return subprocess.CompletedProcess(cmd, 1, '{"is_error":true,"result":"You hit your weekly limit"}', "")
+          with patch.object(claude_code, "_oauth_token", return_value="simulation"), patch.object(subprocess, "run", simulate):
+              answer = claude_code.run("Reply with exactly KG_FALLBACK_OK. Do not use tools.", timeout=150)
+              if answer.strip() != "KG_FALLBACK_OK":
+                  raise SystemExit("Unexpected acknowledgement")
+              print("KG_FALLBACK_OK")
+          PY
+
   reel:
+    if: inputs.fallback_smoke != true
     runs-on: ubuntu-latest
     timeout-minutes: 120   # fact cards keep trying footage until one passes (2026-11-23)
     env:
-      # Research, caption + fact-check run on the Claude subscription token (free);
-      # ANTHROPIC_API_KEY is the fallback; OpenAI is only for the image generator.
+      # Claude subscription first. Only a confirmed limit permits Codex.
+      KG_SUBSCRIPTION_ONLY: "1"
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       POSTFORME_API_KEY: ${{ secrets.POSTFORME_API_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}  # alerts (clip ledger, Post for Me health)
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -126,6 +176,29 @@ jobs:
           echo "backup=${BACKUP:-false}" >> "$GITHUB_OUTPUT"
           echo "Selected reel slot: ${SLOT:-1} (backup=${BACKUP:-false})"
 
+      - name: Prepare dedicated KG subscription login outside the checkout
+        env:
+          KG_AUTH: ${{ secrets.CODEX_AUTH_KG }}
+        run: |
+          if [ -z "$KG_AUTH" ]; then
+            echo "::warning::CODEX_AUTH_KG is missing. Claude remains available."
+            exit 0
+          fi
+          umask 077
+          home=$(mktemp -d "$RUNNER_TEMP/kg-login.XXXXXXXX")
+          if ! printf '%s' "$KG_AUTH" | jq -e '.auth_mode == "chatgpt" and (.tokens.refresh_token | type == "string" and length > 0) and (.OPENAI_API_KEY == null)' >/dev/null 2>&1; then
+            echo "::warning::Invalid KG ChatGPT login. Reseed CODEX_AUTH_KG."
+            exit 0
+          fi
+          printf '%s' "$KG_AUTH" > "$home/auth.json"
+          sha256sum "$home/auth.json" > "$home/original.sha256"
+          echo "KG_CODEX_HOME=$home" >> "$GITHUB_ENV"
+
+      - name: Install Codex for quota fallback
+        if: env.KG_CODEX_HOME != ''
+        continue-on-error: true
+        run: npm install -g @openai/codex
+
       - name: Render + publish the reel (Facebook + Instagram feed)
         run: |
           DRY=""
@@ -151,6 +224,18 @@ jobs:
           BACKUP=""
           if [ "${{ steps.pick.outputs.backup }}" = "true" ]; then BACKUP="--backup"; fi
           python run.py --youtube-reel $DRY $BACKUP
+
+      - name: Preserve a rotated KG login using the repository-scoped secret writer
+        if: always() && env.KG_CODEX_HOME != ''
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}
+        run: |
+          if ! sha256sum -c --status "$KG_CODEX_HOME/original.sha256"; then
+            if [ -z "$GH_TOKEN" ] || ! jq -e '.auth_mode == "chatgpt" and (.tokens.refresh_token | length > 0)' "$KG_CODEX_HOME/auth.json" >/dev/null 2>&1 ||
+               ! gh secret set CODEX_AUTH_KG --repo "$GITHUB_REPOSITORY" < "$KG_CODEX_HOME/auth.json"; then
+              echo "::warning::KG login changed but could not be saved. Reseed CODEX_AUTH_KG."
+            fi
+          fi
 
       - name: Poster frames (dry-run layout preview)
         if: ${{ github.event.inputs.dry_run == 'true' }}

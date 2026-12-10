@@ -552,6 +552,8 @@ def _text(prompt: str, timeout: int = 120, model: str | None = None) -> str:
         return claude_code.run(prompt, timeout=timeout, model=model,
                                api_fallback_model=(CONFIG.models.get("claude_model") if model else None))
     except Exception as e:   # ClaudeCodeError, a timeout, anything — never lose the write
+        if claude_code._subscription_only():
+            raise
         print(f"[content] Claude unavailable ({e!r}); falling back to OpenAI.", flush=True)
         return openai_client.write(prompt)
 
@@ -633,10 +635,12 @@ def _observe_clip(cands: list, gname: str, duration: float = 0.0) -> str:
     # fallback has had no credit since 2026-07-31, so Claude gets a second try first (2026-11-23).
     for _try in range(2):
         try:
-            return sanitize(claude_code.run(claude_prompt, allowed_tools="Read", timeout=180,
+            return sanitize(claude_code.run(claude_prompt, allowed_tools="Read", timeout=180, images=cands,
                                             model=_writer_model(),
                                             api_fallback_model=CONFIG.models.get("claude_model"))).strip()
         except claude_code.ClaudeCodeError as e:
+            if claude_code._subscription_only():
+                raise
             hard = bool(re.search(r"usage|limit|credit|auth|login|401|403", str(e), re.I))
             print(f"[content] observer: Claude unavailable ({e})"
                   + ("; retrying once." if not (_try or hard) else "; using OpenAI vision."),
@@ -757,8 +761,10 @@ def read_subtitle_sheets(sheets: list, gname: str, what: str = "clip",
     try:
         raw = claude_code.run(f"Use the Read tool to open these images first.\n\n"
                               f"{instruction}\n\nImages:\n{listing}",
-                              allowed_tools="Read", timeout=timeout)
+                              allowed_tools="Read", timeout=timeout, images=sheets)
     except claude_code.ClaudeCodeError as e:
+        if claude_code._subscription_only():
+            raise
         print(f"[content] subtitle scan: Claude unavailable ({e}); OpenAI vision.", flush=True)
         raw = openai_client.vision(instruction, sheets)
     out = []
@@ -1796,8 +1802,10 @@ def _verify_hook_vision(hook: str, caption: str, cands: list, gname: str = "",
     try:
         raw = claude_code.run(
             f"Use the Read tool to open these frames first.\n\n{instruction}\n\nFrames:\n{listing}",
-            allowed_tools="Read", timeout=180)
+            allowed_tools="Read", timeout=180, images=cands)
     except claude_code.ClaudeCodeError as e:
+        if claude_code._subscription_only():
+            raise
         print(f"[content] vision hook-check: Claude unavailable ({e}); trying OpenAI vision.", flush=True)
         try:
             raw = openai_client.vision(instruction, cands)
