@@ -111,7 +111,7 @@ def build(key: str, model: str) -> dict:
     from claims_check import footage_facts
     prompt = PROMPT.format(key=key, seconds=secs, dialogue=dialogue or "(no speech heard)", sheets=listing,
                            facts=footage_facts([key]))
-    reply = claude_code.run(prompt, model=model, allowed_tools="Read", timeout=900)
+    reply = claude_code.run(prompt, model=model, allowed_tools="Read", timeout=900, images=sheets)
     log = parse_json(reply)
     log.update(key=key, seconds=round(secs, 2), dialogue=dialogue, model=model,
                made=time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), version=1)

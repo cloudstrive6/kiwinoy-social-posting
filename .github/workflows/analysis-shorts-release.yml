@@ -101,6 +101,13 @@ jobs:
           npm install -g @anthropic-ai/claude-code
           cd reels && npm install && npx remotion browser ensure
 
+      - name: Enable this workflow's dedicated Codex backup when configured
+        if: always() && steps.release.outputs.fallback_slot != '' && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          login: ${{ secrets.CODEX_AUTH_KG_ANALYSIS_SHORTS_RELEASE }}
+
       - name: Post a fact card Short into the empty slot
         if: always() && steps.release.outputs.fallback_slot != ''
         run: python run.py --youtube-reel --fallback-slot "${{ steps.release.outputs.fallback_slot }}"
@@ -125,3 +132,12 @@ jobs:
           else
             echo "no release this run"
           fi
+
+      - name: Save this workflow's login if refreshed
+        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          rotate: 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}

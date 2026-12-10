@@ -55,6 +55,13 @@ jobs:
           curl -fsSL https://rclone.org/install.sh | sudo bash
       - name: Install Claude Code CLI (analyst + novelty + fact-check gates)
         run: npm install -g @anthropic-ai/claude-code
+      - name: Enable this workflow's dedicated Codex backup when configured
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          login: ${{ secrets.CODEX_AUTH_KG_TRENDS }}
+
       - name: Generate trend draft(s)
         run: |
           python tools/trend_post.py --count "${{ github.event.inputs.count || '1' }}"
@@ -71,3 +78,12 @@ jobs:
           else
             echo "no blog draft to commit this run"
           fi
+
+      - name: Save this workflow's login if refreshed
+        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          rotate: 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}

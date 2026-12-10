@@ -263,7 +263,7 @@ def _vision_best(photos: list[Path], quote: str) -> Optional[Path]:
             f"loading/pause screens, heavy HUD/UI, or anything with watermark or "
             f"copyright text. Reply with ONLY the number of your pick.\n\n{listing}"
         )
-        raw = claude_code.run(prompt, allowed_tools="Read", timeout=150)
+        raw = claude_code.run(prompt, allowed_tools="Read", timeout=150, images=cand)
         m = re.search(r"\d+", raw or "")
         if m:
             idx = int(m.group()) - 1

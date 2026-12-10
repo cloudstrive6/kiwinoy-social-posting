@@ -417,8 +417,10 @@ def _vision(prompt: str, images: list[Path], timeout: int = 240) -> str:
     listing = "\n".join(f"{i + 1}. {p}" for i, p in enumerate(images))
     try:
         return claude_code.run(f"Use the Read tool to open these images first.\n\n{prompt}\n\n"
-                               f"Images:\n{listing}", allowed_tools="Read", timeout=timeout)
+                               f"Images:\n{listing}", allowed_tools="Read", timeout=timeout, images=images)
     except claude_code.ClaudeCodeError as e:
+        if claude_code._subscription_only():
+            raise
         log(f"Claude vision unavailable ({e}); using OpenAI vision.")
         return openai_client.vision(prompt, images)
 

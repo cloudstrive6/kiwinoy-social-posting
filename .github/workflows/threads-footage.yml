@@ -48,6 +48,13 @@ jobs:
       - name: Install Claude Code CLI
         run: npm install -g @anthropic-ai/claude-code
 
+      - name: Enable this workflow's dedicated Codex backup when configured
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          login: ${{ secrets.CODEX_AUTH_KG_THREADS_FOOTAGE }}
+
       - name: Render + publish the Threads footage post
         run: |
           DRY=""
@@ -62,3 +69,12 @@ jobs:
           path: output/
           retention-days: 14
           if-no-files-found: ignore
+
+      - name: Save this workflow's login if refreshed
+        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          rotate: 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}

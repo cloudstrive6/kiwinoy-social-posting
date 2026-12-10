@@ -75,6 +75,13 @@ jobs:
       - name: Install Claude Code CLI (quote writer / fact-check)
         run: npm install -g @anthropic-ai/claude-code
 
+      - name: Enable this workflow's dedicated Codex backup when configured
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          login: ${{ secrets.CODEX_AUTH_KG_QUOTES }}
+
       - name: Render + publish the quote card
         run: |
           DRY=""
@@ -86,3 +93,12 @@ jobs:
           SCHEDARG=""
           if [ -n "$SCHED" ]; then SCHEDARG="--schedule-at $SCHED"; fi
           python run.py --quote --quote-theme "${THEME:-auto}" $SCHEDARG $DRY $BACKUP
+
+      - name: Save this workflow's login if refreshed
+        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          rotate: 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}

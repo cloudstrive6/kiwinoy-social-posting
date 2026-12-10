@@ -129,7 +129,7 @@ def pick_best(brief: dict[str, Any], paths: list[Path]) -> tuple[Optional[Path],
         '0.0 = very top of the image, 1.0 = bottom>}'
     )
     try:
-        ans = claude_code.run(prompt, allowed_tools="Read", timeout=180).strip()
+        ans = claude_code.run(prompt, allowed_tools="Read", timeout=180, images=top).strip()
         best_m = re.search(r'"best"\s*:\s*([0-9]+)', ans)
         head_m = re.search(r'"head"\s*:\s*([0-9]*\.?[0-9]+)', ans)
         idx = (int(best_m.group(1)) - 1) if best_m else 0

@@ -57,8 +57,24 @@ jobs:
       - name: Install Claude Code CLI (research + fact-check)
         run: npm install -g @anthropic-ai/claude-code
 
+      - name: Enable this workflow's dedicated Codex backup when configured
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          login: ${{ secrets.CODEX_AUTH_KG_COMMENTARY }}
+
       - name: Render + publish the commentary reel
         run: |
           DRY=""
           if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then DRY="--dry-run"; fi
           python run.py --commentary $DRY
+
+      - name: Save this workflow's login if refreshed
+        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          rotate: 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}

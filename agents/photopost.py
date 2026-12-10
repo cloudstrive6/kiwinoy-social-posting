@@ -139,7 +139,7 @@ def _plan(bucket: str, paths: list[Path], n_min: int, n_max: int) -> dict[str, A
         '{"theme": "...", "picks": [{"n": <image number>, "cx": <0..1>, '
         '"cy": <0..1>}], "caption": "...(<=3 lines)"}'
     )
-    raw = claude_code.run(prompt, allowed_tools="Read", timeout=240)
+    raw = claude_code.run(prompt, allowed_tools="Read", timeout=240, images=paths)
     data = extract_json(raw)
     # Accept the new shape (picks with subject centers) or the old one (images).
     rows = data.get("picks")

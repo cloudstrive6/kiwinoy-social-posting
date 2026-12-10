@@ -53,6 +53,13 @@ jobs:
           pip install --quiet -r requirements.txt "faster-whisper==1.1.1" yt-dlp
           npm install -g @anthropic-ai/claude-code
 
+      - name: Enable this workflow's dedicated Codex backup when configured
+        if: github.ref == 'refs/heads/main'
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          login: ${{ secrets.CODEX_AUTH_KG_TWITCH_CLIPS }}
+
       - name: Clip new broadcasts
         run: |
           ARGS=""
@@ -70,3 +77,12 @@ jobs:
             git commit -m "content: twitch clips state"
             git pull --rebase --autostash && git push
           fi
+
+      - name: Save this workflow's login if refreshed
+        if: always() && github.ref == 'refs/heads/main' && env.KG_CODEX_HOME != ''
+        uses: ./.github/actions/kg-codex
+        continue-on-error: true
+        with:
+          rotate: 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CODEX_AUTH_WRITE_TOKEN }}
