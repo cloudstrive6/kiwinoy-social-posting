@@ -125,21 +125,6 @@ def _load_posted() -> list[dict]:
     return []
 
 
-def is_duplicate(topic: str, posted: list[dict], seen_this_run: list[str] = ()) -> str:
-    """Cheap local duplicate check (no AI): same key, or nearly the same story words, as a
-    topic already posted or already tried this run. Returns the matching topic or ''."""
-    key = _key(topic)
-    words = _story_words(topic)
-    prior = [(r.get("key", ""), r.get("topic", "")) for r in posted] + [(_key(t), t) for t in seen_this_run]
-    for k, t in prior:
-        if k and k == key:
-            return t or k
-        w = _story_words(t or k.replace("-", " "))
-        if len(words) >= 3 and len(w) >= 3 and len(words & w) / len(words | w) >= 0.75:
-            return t or k
-    return ""
-
-
 def _posted_keys(recs: list[dict]) -> list[str]:
     return [r.get("key", "") for r in recs if r.get("key")]
 
@@ -345,19 +330,12 @@ def main() -> int:
 
     out_dir = ROOT / "output" / "trend_posts"
     made = 0
-    tried: list[str] = []
     for pick in picks:
         if made >= max(1, a.count):
             break
         topic = pick.get("topic", "")
-        # CHEAP CHECKS FIRST (2026-12-15): the duplicate and not-new gates ran AFTER the card
-        # build, so every discarded pick had already paid for a vision screen. Now a discarded
-        # pick costs one text call at most, and a duplicate costs nothing.
-        dup = is_duplicate(topic, posted, tried)
-        tried.append(topic)
-        if dup:
-            print(f"[trend-post] duplicate of {dup!r}: {topic!r} -> skip (no AI spent)", flush=True)
-            continue
+        # NOVELTY GATE FIRST (2026-12-15): it ran after the card build, so every discarded pick
+        # had already paid for a vision screen. Same check, same dry-run behaviour (never run).
         if not a.dry_run:
             nv = trends.novelty_check(topic, pick.get("angle", ""), history,
                                        posted_log=_posted_digest(posted, n=150))

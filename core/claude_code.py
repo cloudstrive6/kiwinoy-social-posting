@@ -137,13 +137,25 @@ def _workflow_alert(kind: str) -> None:
         print("::warning::KG Telegram notification unavailable.", flush=True)
 
 
-def _start_cooldown() -> None:
-    """Record a confirmed usage limit (reset time unknown, so now + 5 h). Never on a dry run."""
+def _reset_epoch(text: str) -> Optional[float]:
+    """A reset time given in the limit message, e.g. 'limit reached|1765400000'. Else None."""
+    import time
+    m = re.search(r"(?<!\d)(\d{10})(?!\d)", text or "")
+    if m and "limit" in (text or "").lower():
+        t = float(m.group(1))
+        if time.time() - 60 < t < time.time() + 30 * 86400:
+            return t
+    return None
+
+
+def _start_cooldown(exc: Optional[Exception] = None) -> None:
+    """Record a confirmed usage limit: the message's reset time, else now + 5 h. Never on a
+    dry run."""
     if "--dry-run" in sys.argv:
         return
     try:
         from core import spend_guard
-        spend_guard.set_claude_cooldown()
+        spend_guard.set_claude_cooldown(getattr(exc, "reset_epoch", None))
     except Exception:
         pass
 
@@ -258,7 +270,9 @@ def _invoke(cmd: list[str], prompt: str, env: dict, timeout: int) -> str:
         if isinstance(final, dict) and (proc.returncode or final.get("is_error")):
             reason = str(final.get("result", ""))
             if _LIMIT.search(reason) or (not reason and _LIMIT.search(proc.stderr or proc.stdout)):
-                raise _Quota("Claude subscription usage limit")
+                q = _Quota("Claude subscription usage limit")
+                q.reset_epoch = _reset_epoch(reason or proc.stderr or proc.stdout)
+                raise q
         if _subscription_only() and (proc.returncode or not isinstance(final, dict)
                                      or final.get("is_error") or not str(final.get("result") or "").strip()):
             raise ClaudeCodeError("Claude failed without a confirmed subscription limit")
@@ -318,24 +332,24 @@ def run(
     from core import spend_guard
     cooling = spend_guard.claude_cooldown_remaining_minutes()
     if cooling > 0:
-        print(f"[claude_code] usage-limit cooldown, {cooling:.0f} min left. Not calling Claude.",
-              flush=True)
+        print(f"[claude_code] usage-limit cooldown, {cooling:.0f} min left. "
+              f"Skipping the subscription Claude attempt.", flush=True)
         if _subscription_only():
+            # Same path as a fresh quota hit: the reviewed relay (limit already reported once).
             answer = _reviewed_codex(prompt, timeout, web, allowed_tools, images, announce=False)
             _last_provider.set("codex-private-reviewed")
             return answer
-        raise ClaudeCodeError(f"Claude usage-limit cooldown ({cooling:.0f} min left)")
     # Build the auth attempts in priority order.
     attempts: list[tuple[str, dict]] = []
-    if _oauth_token():
+    if _oauth_token() and cooling <= 0:
         attempts.append(("subscription token", _oauth_env()))
     if _subscription_only():
         if not attempts:
             raise ClaudeCodeError("Missing Claude subscription token")
         try:
             return _invoke(cmd, prompt, attempts[0][1], timeout)
-        except _Quota:
-            _start_cooldown()
+        except _Quota as q:
+            _start_cooldown(q)
             answer = _reviewed_codex(prompt, timeout, web, allowed_tools, images)
             _last_provider.set("codex-private-reviewed")
             return answer
@@ -343,6 +357,10 @@ def run(
             raise ClaudeCodeError("Claude timed out") from exc
     if _anthropic_key() and paid_fallback:  # paid_fallback=False: subscription only (fact checks, 2026-11-23)
         attempts.append(("Anthropic API key (fallback)", _apikey_env()))
+    if not attempts and cooling > 0:
+        # Before the cooldown existed, the subscription attempt would have failed on the limit
+        # and, with no other attempt configured, the call raised.
+        raise ClaudeCodeError(f"Claude usage-limit cooldown ({cooling:.0f} min left)")
     if not attempts:
         # Dev convenience: rely on an existing local `claude` login.
         attempts.append(("local claude login", _base_env()))
@@ -365,7 +383,7 @@ def run(
                 e = ClaudeCodeError(f"claude timed out after {timeout}s")
             last_err = e
             if isinstance(e, _Quota):
-                _start_cooldown()
+                _start_cooldown(e)
             if i + 1 < len(attempts):
                 # Say WHY: the subscription's reason was hidden, so on 2026-11-10/11 three
                 # reels slots died showing only the empty API key's "Credit balance is too low".

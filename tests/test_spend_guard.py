@@ -95,11 +95,27 @@ class Preflight(Base):
         self.assertTrue(sg.preflight_pfm(
             "instagram", list_accounts=accounts("instagram", status="disconnected")))
 
-    def test_outage_skips_ai_without_alert_or_state(self):
-        self.assertTrue(sg.preflight_pfm(
-            "instagram", list_accounts=raises(postforme.PostForMeError("list_accounts failed [503]: x"))))
-        self.assertTrue(sg.preflight_pfm("instagram", list_accounts=raises(TimeoutError())))
+    def test_outage_retries_once_then_goes_ahead_without_block_or_alert(self):
+        for err in (postforme.PostForMeError("list_accounts failed [503]: x"),
+                    postforme.PostForMeError("list_accounts failed [429]: x"), TimeoutError()):
+            calls = Mock(side_effect=err)
+            with patch.object(sg.time, "sleep") as nap:
+                self.assertIsNone(sg.preflight_pfm("instagram", list_accounts=calls))
+            self.assertEqual(calls.call_count, 2)
+            nap.assert_called_once_with(30.0)
         self.assertEqual((self.sent, self.state), ([], {}))
+
+    def test_outage_that_clears_on_retry_is_a_normal_pass(self):
+        calls = Mock(side_effect=[TimeoutError(), accounts("instagram")()])
+        with patch.object(sg.time, "sleep"):
+            self.assertIsNone(sg.preflight_pfm("instagram", list_accounts=calls))
+
+    def test_bad_key_does_not_wait_or_retry(self):
+        calls = Mock(side_effect=BAD_KEY)
+        with patch.object(sg.time, "sleep") as nap:
+            self.assertTrue(sg.preflight_pfm("instagram", list_accounts=calls))
+        self.assertEqual(calls.call_count, 1)
+        nap.assert_not_called()
 
     def test_dry_run_never_calls_out(self):
         self.assertIsNone(sg.preflight_pfm("instagram", dry_run=True, list_accounts=fail))
@@ -249,12 +265,37 @@ class Cooldown(Base):
         self.assertEqual(self.cli.call_count, 1)          # Claude was not called again
         self.assertFalse(relay.call_args.kwargs.get("announce", True))
 
-    def test_non_subscription_mode_raises_during_cooldown_without_calling_claude(self):
+    def test_cooldown_skips_only_the_subscription_attempt_when_a_next_attempt_exists(self):
         self.state["claude_cooldown_until"] = time.time() + 3600
-        with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "0"}):
+        with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "0", "ANTHROPIC_API_KEY": "dummy"}), \
+                patch.object(client, "_anthropic_key", return_value="dummy"):
+            self.cli.side_effect = None
+            self.cli.return_value = "from-next-attempt"
+            self.assertEqual(client.run("p"), "from-next-attempt")
+        envs = [c.args[2] for c in self.cli.call_args_list]
+        self.assertEqual(len(envs), 1)
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", envs[0])      # the API-key attempt, as before
+
+    def test_cooldown_with_no_other_attempt_raises_without_calling_claude(self):
+        self.state["claude_cooldown_until"] = time.time() + 3600
+        with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "0"}), \
+                patch.object(client, "_anthropic_key", return_value=""):
             with self.assertRaises(client.ClaudeCodeError):
                 client.run("p")
         self.cli.assert_not_called()
+
+    def test_reset_epoch_in_the_message_is_used(self):
+        t = int(time.time()) + 7200
+        self.assertEqual(client._reset_epoch(f"limit reached|{t}"), t)
+        self.assertIsNone(client._reset_epoch("You've hit your weekly limit · resets Fri"))
+        self.assertIsNone(client._reset_epoch("limit reached|1000000000"))      # long past
+        limit = subprocess.CompletedProcess(
+            [], 1, json.dumps({"is_error": True, "result": f"Claude AI usage limit reached|{t}"}), "")
+        with patch.object(client, "_invoke", REAL_INVOKE), \
+                patch.object(subprocess, "run", return_value=limit), \
+                patch.object(client, "_exe", return_value="claude"), self.review_ok():
+            client.run("p")
+        self.assertEqual(self.state["claude_cooldown_until"], t)
 
     def test_expired_cooldown_calls_claude_again(self):
         self.state["claude_cooldown_until"] = time.time() - 60
@@ -285,34 +326,6 @@ class Cooldown(Base):
 
 
 class TrendsAndLore(Base):
-    def test_duplicates_are_caught_without_any_ai(self):
-        from tools import trend_post
-        posted = [{"key": "gta-6-trailer-3-release", "topic": "GTA 6 Trailer 3 release date leaked"}]
-        self.assertTrue(trend_post.is_duplicate("GTA 6 Trailer 3 release", posted))
-        self.assertTrue(trend_post.is_duplicate("GTA 6 trailer 3 release date leaked!", posted))
-        self.assertTrue(trend_post.is_duplicate(
-            "Wolverine ending explained fully", [], ["Wolverine ending explained fully"]))
-        self.assertFalse(trend_post.is_duplicate("Avengers Doomsday cast reveal today", posted))
-
-    def test_trend_order_checks_before_vision_or_novelty(self):
-        from tools import trend_post as tp
-        pick = {"topic": "GTA 6 trailer 3 release date leaked", "angle": "a", "stage": "rising"}
-        direct, novelty = Mock(), Mock()
-        posted = [{"key": "gta-6-trailer-3-release-date-leaked", "topic": pick["topic"]}]
-        with patch.object(sys, "argv", ["trend_post.py", "--count", "1"]), \
-                patch.object(tp, "_load_posted", return_value=posted), \
-                patch.object(tp.trends, "scout", return_value=[{"title": "x"}]), \
-                patch.object(tp.trends, "analyze", return_value=[pick]), \
-                patch.object(tp.trends, "novelty_check", novelty), \
-                patch.object(tp.pd, "direct", direct), \
-                patch.object(tp.notify, "telegram"), \
-                patch.object(tp, "_autopost_cfg", return_value={"enabled": False}), \
-                patch("core.trailer_watch.update", return_value={}), \
-                patch("core.trailer_watch.brief", return_value=""):
-            tp.main()
-        direct.assert_not_called()
-        novelty.assert_not_called()
-
     def test_not_new_topic_never_reaches_the_card_build(self):
         from tools import trend_post as tp
         pick = {"topic": "Brand new thing", "angle": "a", "stage": "rising"}

@@ -26,6 +26,7 @@ from typing import Any, Optional
 
 STATE_ASSET = "_spend_guard.json"
 DEFAULT_COOLDOWN_HOURS = 5.0
+RETRY_SECONDS = 30.0
 
 # Config switch names (reels.* and top level) that pause a whole kind of post.
 # Verified by tests/test_spend_guard.py against config.yaml.
@@ -137,6 +138,11 @@ def preflight_pfm(platform: str, *, dry_run: bool = False, list_accounts=None) -
     if dry_run:
         return None
     status, detail = check_pfm(platform, list_accounts)
+    if status == "unreachable":
+        # A passing outage must not drop the slot: wait once and look again.
+        print(f"[preflight] {detail}. Retrying once in {RETRY_SECONDS:.0f}s.", flush=True)
+        time.sleep(RETRY_SECONDS)
+        status, detail = check_pfm(platform, list_accounts)
     state = _load()
     blocks = dict(state.get("blocks") or {})
     block_key = "key" if status in ("key_missing", "key_rejected") else f"account:{platform}"
@@ -153,9 +159,9 @@ def preflight_pfm(platform: str, *, dry_run: bool = False, list_accounts=None) -
             print(f"[preflight] Post for Me OK ({platform} connected).", flush=True)
         return None
     if status == "unreachable":
-        # Transient: skip the AI spend this run, but record and alert nothing.
-        print(f"[preflight] {detail}. Skipping this run before any AI.", flush=True)
-        return detail
+        # Still unreachable: carry on exactly as before the guard (no block, no alert).
+        print(f"[preflight] {detail}. Still unreachable, going ahead as before.", flush=True)
+        return None
     prev = blocks.get(block_key)
     if prev and prev.get("status") == status:
         print(f"[preflight] {detail}. Already reported since {prev.get('since')}; "
