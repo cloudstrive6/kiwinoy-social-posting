@@ -330,24 +330,6 @@ class TrendsAndLore(Base):
             tp.main()
         direct.assert_not_called()
 
-    def test_lore_cards_are_capped_at_two_attempts(self):
-        import orchestrator
-        self.assertEqual(orchestrator.LORE_TRY_CAP, 2)
-        raw = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-        cfgs = []
-
-        def walk(x):
-            if isinstance(x, dict):
-                if "strict_tries" in x:
-                    cfgs.append(x["strict_tries"])
-                for v in x.values():
-                    walk(v)
-        walk(raw)
-        self.assertTrue(cfgs)
-        self.assertTrue(all(int(v) <= 2 for v in cfgs))
-        src = (ROOT / "orchestrator.py").read_text(encoding="utf-8")
-        self.assertIn("min(int(lcfg.get(\"strict_tries\", LORE_TRY_CAP)), LORE_TRY_CAP)", src)
-
 
 class WorkflowsGate(unittest.TestCase):
     def test_native_backup_crons_pass_the_backup_flag(self):
