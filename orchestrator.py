@@ -604,6 +604,9 @@ def _run_hype_reel(
     return result
 
 
+LORE_TRY_CAP = 2   # refused lore-card moments (each one a full Claude writer run) per job
+
+
 def run_gameplay_reel(
     slot_id: int,
     dry_run: bool = False,
@@ -997,7 +1000,9 @@ def run_gameplay_reel(
         # than a small count: a refused attempt costs a few minutes of Claude work and the job
         # has 120 minutes, so try_minutes leaves room to render and post.
         import time as _time
-        _max_tries = int(lcfg.get("strict_tries", 60))
+        # Capped at 2 writer attempts per run (2026-12-15, owner: stop wasting credits). The
+        # config value can lower it but never raise it past LORE_TRY_CAP.
+        _max_tries = min(int(lcfg.get("strict_tries", LORE_TRY_CAP)), LORE_TRY_CAP)
         _deadline = _time.monotonic() + 60 * float(lcfg.get("try_minutes", 85))
         # A moment no sourced fact fits is skipped in seconds (tools/lore_short.NoFactFit, 2026-11-26)
         # and does not count as a try; only moments that reach the writer do.

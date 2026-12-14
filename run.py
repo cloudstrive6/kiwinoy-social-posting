@@ -82,14 +82,24 @@ def _with_backup(track_key: str, label: str, backup: bool, dry_run: bool, fn) ->
     make-up) and Telegram that a miss was covered. Any successful (non-dry) run stamps
     the last-posted marker so the guard always has fresh data. Returns an exit code."""
     from core import gh_release as _ghr
+    from core import spend_guard as _sg
     window = _backup_window(track_key)
     if backup and not dry_run:
+        # Never redo a slot the primary already ATTEMPTED, whatever happened to it
+        # (2026-12-15: the backup cron repeated whole AI runs that had failed on a bad key).
+        if _sg.attempted_within(track_key, window):
+            print(f"[backup] {label}: the primary already attempted this slot "
+                  f"({_sg.minutes_since_attempt(track_key):.0f} min ago), skipping, no AI.",
+                  flush=True)
+            return 0
         mins = _ghr.minutes_since_post(track_key)
         if mins is not None and mins < window:
             print(f"[backup] {label}: a post {mins:.0f} min ago (< {window}m) — "
                   f"primary trigger worked, skipping.", flush=True)
             return 0
         print(f"[backup] {label}: no recent post — posting the make-up.", flush=True)
+    if not dry_run:
+        _sg.mark_attempt(track_key)
     try:
         res = fn()
     except Exception as e:
@@ -104,6 +114,8 @@ def _with_backup(track_key: str, label: str, backup: bool, dry_run: bool, fn) ->
             and res.get("skipped") in ("lore_refused", "no_media")):
         print(f"[{label}] slot skipped ({res.get('skipped')}) — not marked as posted, "
               f"so the backup trigger can make it up.", flush=True)
+        if not dry_run:
+            _sg.clear_attempt(track_key)     # a soft skip is made up on purpose
         return 0
     if not dry_run:
         try:
@@ -164,6 +176,46 @@ def _youtube_fallback(args) -> int:
     if not args.dry_run:
         ar.last_chance_alert(now, slot, st, f"no voiceover Short was ready and the fact card did not post ({why})")
     return 0
+
+
+def _spend_gate(args) -> Optional[int]:
+    """Before any AI or media work (2026-12-15): a paused kind spends nothing, and a track that
+    posts through Post for Me first proves the key works and its account is connected.
+    Returns an exit code to stop with, or None to carry on."""
+    if args.dry_run:
+        return None
+    from core import spend_guard as sg
+    if args.threads_image:
+        kind = "threads_image"
+    elif args.threads_footage:
+        kind = "threads_footage"
+    elif args.threads:
+        kind = "threads"
+    elif args.ready_reel:
+        kind = "ready_reel"
+    elif args.commentary:
+        kind = "commentary"
+    elif args.tiktok:
+        kind = "tiktok"
+    elif args.longform_auto:
+        kind = "longform_auto"
+    elif args.quote:
+        kind = "quote"
+    elif args.photopost:
+        kind = "photopost"
+    elif args.carousel:
+        kind = "carousel"
+    elif args.reel and not args.youtube_reel:
+        kind = "reel"
+    else:
+        return None           # youtube tracks post through the YouTube API, not Post for Me
+    if not sg.kind_enabled(kind, CONFIG.raw()):
+        print(f"[spend-guard] {kind} is paused in config. No AI, no work.", flush=True)
+        return 0
+    platform = sg.TRACK_PLATFORM.get(kind)
+    if platform and sg.preflight_pfm(platform):
+        return 0
+    return None
 
 
 def main() -> int:
@@ -311,6 +363,10 @@ def main() -> int:
         _prune_output(quiet=False)
     except Exception:
         pass
+
+    _stop = _spend_gate(args)
+    if _stop is not None:
+        return _stop
 
     # Threads track has no slots — one independent run per invocation.
     if args.threads:
@@ -512,7 +568,12 @@ def main() -> int:
     backup = bool(getattr(args, "backup", False)) and track == "reel" and not args.dry_run
     if backup:
         from core import gh_release as _ghr
+        from core import spend_guard as _sg
         window = _backup_window("reels_feed")
+        if _sg.attempted_within("reels_feed", window):
+            print("[backup] the primary already attempted this reel slot, skipping, no AI.",
+                  flush=True)
+            return 0
         mins = _ghr.minutes_since_post("reels_feed")
         if mins is not None and mins < window:
             print(f"[backup] a reel already posted {mins:.0f} min ago (< {window}m) — "
@@ -522,6 +583,9 @@ def main() -> int:
               f"{'never' if mins is None else f'{mins:.0f}m ago'}) — posting the make-up.",
               flush=True)
 
+    if track == "reel" and not args.dry_run:
+        from core import spend_guard as _sg
+        _sg.mark_attempt("reels_feed")
     failures = 0
     posted_any = False
     for sid in slot_ids:

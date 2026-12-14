@@ -137,13 +137,26 @@ def _workflow_alert(kind: str) -> None:
         print("::warning::KG Telegram notification unavailable.", flush=True)
 
 
+def _start_cooldown() -> None:
+    """Record a confirmed usage limit (reset time unknown, so now + 5 h). Never on a dry run."""
+    if "--dry-run" in sys.argv:
+        return
+    try:
+        from core import spend_guard
+        spend_guard.set_claude_cooldown()
+    except Exception:
+        pass
+
+
 class _ReviewFailed(ClaudeCodeError):
     pass
 
 
-def _reviewed_codex(prompt, timeout, web, allowed_tools, images):
-    """One revision at most. Every candidate is checked in a separate ephemeral session."""
-    _workflow_alert("quota")
+def _reviewed_codex(prompt, timeout, web, allowed_tools, images, announce=True):
+    """One revision at most. Every candidate is checked in a separate ephemeral session.
+    announce=False during a stored cooldown: the limit was already reported once."""
+    if announce:
+        _workflow_alert("quota")
     print("[KG] Claude reached its subscription limit. Trying Codex.", flush=True)
     request = prompt
     try:
@@ -300,6 +313,18 @@ def run(
         cmd += ["--allowedTools", "WebSearch,WebFetch"]
 
     _last_provider.set(None)
+    # Cooldown after a CONFIRMED usage limit (2026-12-15): do not call Claude again until the
+    # stored reset time. Only a confirmed limit sets it, never a plain rate limit or error.
+    from core import spend_guard
+    cooling = spend_guard.claude_cooldown_remaining_minutes()
+    if cooling > 0:
+        print(f"[claude_code] usage-limit cooldown, {cooling:.0f} min left. Not calling Claude.",
+              flush=True)
+        if _subscription_only():
+            answer = _reviewed_codex(prompt, timeout, web, allowed_tools, images, announce=False)
+            _last_provider.set("codex-private-reviewed")
+            return answer
+        raise ClaudeCodeError(f"Claude usage-limit cooldown ({cooling:.0f} min left)")
     # Build the auth attempts in priority order.
     attempts: list[tuple[str, dict]] = []
     if _oauth_token():
@@ -310,6 +335,7 @@ def run(
         try:
             return _invoke(cmd, prompt, attempts[0][1], timeout)
         except _Quota:
+            _start_cooldown()
             answer = _reviewed_codex(prompt, timeout, web, allowed_tools, images)
             _last_provider.set("codex-private-reviewed")
             return answer
@@ -338,6 +364,8 @@ def run(
                 print(f"[claude_code] {label} timed out after {timeout}s.", flush=True)
                 e = ClaudeCodeError(f"claude timed out after {timeout}s")
             last_err = e
+            if isinstance(e, _Quota):
+                _start_cooldown()
             if i + 1 < len(attempts):
                 # Say WHY: the subscription's reason was hidden, so on 2026-11-10/11 three
                 # reels slots died showing only the empty API key's "Credit balance is too low".

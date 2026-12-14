@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 import yaml
 
 from core import claude_code as client
+from core import spend_guard
 
 
 def result(value, code=0):
@@ -33,7 +34,11 @@ class Fallback(unittest.TestCase):
         for p in [patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "1", "SUBSCRIPTION_DISPATCH_TOKEN": "dummy", "RELAY_SOURCE_TOKEN": "dummy", "GITHUB_JOB": "test",
                                           "CLAUDE_CODE_OAUTH_TOKEN": "dummy", "ANTHROPIC_API_KEY": "dummy",
                                           "OPENAI_API_KEY": "dummy", "POSTFORME_API_KEY": "dummy"}),
-                  patch.object(Path, "is_file", return_value=True)]:
+                  patch.object(Path, "is_file", return_value=True),
+                  # spend guard state: in memory only, never the release (no network in tests)
+                  patch.object(spend_guard, "_load", return_value={}),
+                  patch.object(spend_guard, "_save", return_value=True),
+                  patch.dict(spend_guard._cooldown_cache, {"until": 0.0})]:
             p.start()
             self.addCleanup(p.stop)
         p = patch.object(subprocess, "run")
@@ -152,6 +157,7 @@ class Fallback(unittest.TestCase):
         with patch("core.notify.telegram") as send:
             self.ask.side_effect = ["ok", review()]
             self.assertEqual(client.run("p"), "ok")
+            spend_guard._cooldown_cache["until"] = 0.0     # the limit passed; Claude is back
             with patch.dict(os.environ, {"GITHUB_JOB": "reel"}):
                 self.call.side_effect = [result({"result": "ordinary"})]
                 self.assertEqual(client.run("p"), "ordinary")
@@ -268,6 +274,7 @@ class Fallback(unittest.TestCase):
         for call in self.ask.call_args_list:
             self.assertEqual(call.kwargs["images"], ("sheet1.jpg","sheet2.jpg","hud1.jpg","hud2.jpg"))
             self.assertFalse(call.kwargs["search"])
+        spend_guard._cooldown_cache["until"] = 0.0         # the limit passed; Claude is back
         self.call.return_value = subprocess.CompletedProcess([], 0, '{"result":"ok"}', "")
         self.assertEqual(client.run("fixture"), "ok")
         self.assertIsNone(client.last_provider())

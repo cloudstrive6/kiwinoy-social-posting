@@ -125,6 +125,21 @@ def _load_posted() -> list[dict]:
     return []
 
 
+def is_duplicate(topic: str, posted: list[dict], seen_this_run: list[str] = ()) -> str:
+    """Cheap local duplicate check (no AI): same key, or nearly the same story words, as a
+    topic already posted or already tried this run. Returns the matching topic or ''."""
+    key = _key(topic)
+    words = _story_words(topic)
+    prior = [(r.get("key", ""), r.get("topic", "")) for r in posted] + [(_key(t), t) for t in seen_this_run]
+    for k, t in prior:
+        if k and k == key:
+            return t or k
+        w = _story_words(t or k.replace("-", " "))
+        if len(words) >= 3 and len(w) >= 3 and len(words & w) / len(words | w) >= 0.75:
+            return t or k
+    return ""
+
+
 def _posted_keys(recs: list[dict]) -> list[str]:
     return [r.get("key", "") for r in recs if r.get("key")]
 
@@ -293,6 +308,12 @@ def main() -> int:
     except Exception as e:
         print(f"[trend-post] trailer tracker skipped ({e!r}).", flush=True)
 
+    # Spend guard (2026-12-15): autopost needs Post for Me. Check it BEFORE any AI call.
+    if not a.dry_run and not a.draft and bool(_autopost_cfg().get("enabled")):
+        from core import spend_guard
+        if spend_guard.preflight_pfm("facebook"):
+            return 0
+
     games = list((CONFIG.reels.get("game_names", {}) or {}).values())
     print("[trend-post] scouting rising gaming trends…", flush=True)
     cands = trends.scout()
@@ -324,10 +345,28 @@ def main() -> int:
 
     out_dir = ROOT / "output" / "trend_posts"
     made = 0
+    tried: list[str] = []
     for pick in picks:
         if made >= max(1, a.count):
             break
         topic = pick.get("topic", "")
+        # CHEAP CHECKS FIRST (2026-12-15): the duplicate and not-new gates ran AFTER the card
+        # build, so every discarded pick had already paid for a vision screen. Now a discarded
+        # pick costs one text call at most, and a duplicate costs nothing.
+        dup = is_duplicate(topic, posted, tried)
+        tried.append(topic)
+        if dup:
+            print(f"[trend-post] duplicate of {dup!r}: {topic!r} -> skip (no AI spent)", flush=True)
+            continue
+        if not a.dry_run:
+            nv = trends.novelty_check(topic, pick.get("angle", ""), history,
+                                       posted_log=_posted_digest(posted, n=150))
+            if not nv.get("new", True):
+                since = nv.get("known_since") or "?"
+                print(f"   NOT NEW (known since {since}): {nv.get('reason')} -> skip", flush=True)
+                notify.telegram(f"🗞️ Trend skipped — not new (known since {since}): {topic}\n"
+                                f"{nv.get('reason')}")
+                continue
         print(f"[trend-post] directing: {topic!r} [{pick.get('stage')}]", flush=True)
         res = pd.direct(pick, out_dir)
         if not res.get("ok"):
@@ -337,17 +376,6 @@ def main() -> int:
         print(f"   card: {res.get('image')} | screen {res.get('screen')}", flush=True)
         if a.dry_run:
             made += 1
-            continue
-
-        # NOVELTY GATE: catch a genuinely-recent article that only RESTATES a long-known fact
-        # (e.g. "RDJ is Doctor Doom" — public since 2024). The age filter can't see this.
-        nv = trends.novelty_check(topic, pick.get("angle", ""), history,
-                                   posted_log=_posted_digest(posted, n=150))
-        if not nv.get("new", True):
-            since = nv.get("known_since") or "?"
-            print(f"   NOT NEW (known since {since}): {nv.get('reason')} -> skip", flush=True)
-            notify.telegram(f"🗞️ Trend skipped — not new (known since {since}): {topic}\n"
-                            f"{nv.get('reason')}")
             continue
 
         if autopost:
