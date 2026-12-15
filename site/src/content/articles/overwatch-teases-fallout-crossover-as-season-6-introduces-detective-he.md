@@ -8,7 +8,7 @@ game: "overwatch"
 cover: "/covers/overwatch-teases-fallout-crossover-as-season-6-introduces-detective-he.jpg"
 date: 2026-12-07
 author: "BOSS KG"
-featured: true
+featured: false
 draft: false
 sourceName: "Eurogamer"
 sourceUrl: "https://www.eurogamer.net/overwatch-bethesda-fallout-collaboration"
