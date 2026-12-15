@@ -183,35 +183,143 @@ Return ONLY the line."""
     return f"{line}\n\n{' '.join(tags)}".strip()
 
 
-def generic_game_caption(game: str, max_tags: int = 5) -> str:
+# Game-level caption variety (Bryce, 2026-12-15: "the captions for the full vertical are always the
+# same"). 14 of the last 300 posts opened 'Full Throttle': one fixed prompt, no memory of past posts.
+_GENERIC_ANGLES = [
+    "the can't-look-away pull of it",
+    "a late-night 'one more clip' mood",
+    "how good it looks and sounds",
+    "the calm, unhurried confidence of it",
+    "weekend energy after a long week",
+    "the soundtrack-in-your-head feeling",
+    "being completely absorbed, phone face down",
+    "a quiet flex, nothing to prove",
+    "the 'you had to be there' feeling",
+    "sunshine, noise and bad decisions (no specifics)",
+    "the wait being worth it",
+    "that first-play grin",
+]
+_GENERIC_FALLBACKS = [
+    ("No Notes", "Just sit back and take it in."),
+    ("One More Clip", "It was meant to be a quick look. It never is."),
+    ("Eyes Up", "Some things you just watch twice."),
+    ("Worth the Wait", "Every second earns its place."),
+    ("Phone Down", "Fully locked in, nothing else on."),
+    ("Sound On", "Turn it up and let it play."),
+    ("Easy Like That", "No rush, no stress, all style."),
+    ("Had to Be There", "You can feel this one."),
+]
+_CAP_STOP = {"the", "a", "an", "and", "of", "to", "in", "on", "it", "is", "all", "no", "from", "that", "with", "for"}
+
+
+def _cap_words(line: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9']+", (line or "").lower())]
+
+
+def _recent_caption_lines(limit: int = 60) -> list[list[str]]:
+    """Recent post captions as lists of lines (best effort, [] when Post for Me is unreachable)."""
+    try:
+        from core import postforme
+        caps = postforme.recent_captions(limit)
+    except Exception:
+        caps = []
+    return [[l.strip() for l in c.splitlines() if l.strip() and not l.strip().startswith("#")] for c in caps if c]
+
+
+def caption_repeats(body: str, recent: list[list[str]], gname: str = "") -> str:
+    """Why this caption body repeats a recent one ('' when it does not). The title line may not
+    match a recent title, contain one as whole words ('On Full Throttle' vs 'Full Throttle'), or be
+    one word away from it; a vibe line may not share 3 content words in a row, or most of its
+    content words, with a recent vibe line. Filler words and the game's name never count (review)."""
+    lines = [l.strip() for l in (body or "").splitlines() if l.strip()]
+    if not lines or not recent:
+        return ""
+    skip = _CAP_STOP | set(_cap_words(gname))
+    title = _cap_words(lines[0])
+    tc = [w for w in title if w not in skip]
+    for old in recent:
+        if not old:
+            continue
+        ot = _cap_words(old[0])
+        oc = [w for w in ot if w not in skip]
+        if title and ot and len(ot) <= 6:
+            a_, b_ = f" {' '.join(title)} ", f" {' '.join(ot)} "
+            if title == ot or (len(ot) >= 2 and b_ in a_) or (len(title) >= 2 and a_ in b_):
+                return f"the title '{lines[0]}' repeats the recent title '{old[0]}'"
+            # 'One More Hour' right after 'One More Round' reads as the same post (dry run, 2026-12-15).
+            if len(tc) >= 2 and len(oc) >= 2 and len(set(tc) & set(oc)) >= max(2, len(set(tc)) - 1):
+                return f"the title '{lines[0]}' is one word away from the recent title '{old[0]}'"
+        for mine in lines[1:-1] or lines[1:2]:
+            mw = [w for w in _cap_words(mine) if w not in skip]
+            for theirs in old[1:3]:
+                tw = [w for w in _cap_words(theirs) if w not in skip]
+                if len(mw) < 3 or len(tw) < 3:
+                    continue
+                runs = {tuple(tw[i:i + 3]) for i in range(len(tw) - 2)}
+                if any(tuple(mw[i:i + 3]) in runs for i in range(len(mw) - 2)):
+                    return f"the line '{mine}' reuses the wording of a recent post ('{theirs[:70]}')"
+                if len(set(mw) & set(tw)) >= max(3, round(0.6 * len(set(mw)))):
+                    return f"the line '{mine}' is nearly the same as a recent post ('{theirs[:70]}')"
+    return ""
+
+
+def generic_game_caption(game: str, max_tags: int = 5, recent: list | None = None) -> str:
     """GENERIC (game-level, NOT clip-specific) caption for the full-bleed 'fill'
     vertical reels — the raw footage isn't reviewed, so the caption hypes the GAME in
     the sample style: a punchy title line + 1-2 vibe lines + the game name, then 3-5
-    game hashtags. Threads uses #GamingThreads only (handled by the publisher)."""
+    game hashtags. Threads uses #GamingThreads only (handled by the publisher).
+    Since 2026-12-15 it never repeats: a random angle, the recent captions to avoid, and
+    caption_repeats() refusing a repeat (3 tries, then a fixed line not used recently)."""
     gname = (CONFIG.reels.get("game_names", {}) or {}).get(game, "") or game
-    prompt = f"""Write a short, generic hype caption for a gameplay reel of the game
+    recent = _recent_caption_lines() if recent is None else recent
+    used_titles = list(dict.fromkeys(o[0] for o in recent if o))[:25]
+    used_lines = list(dict.fromkeys(o[1] for o in recent if len(o) > 2))[:12]
+    angles = random.sample(_GENERIC_ANGLES, k=3)
+    body, why = "", ""
+    for attempt in range(3):
+        prompt = f"""Write a short, generic caption for a gameplay reel of the game
 "{gname}". It is NOT about a specific moment and the clip was NOT reviewed — so it must
-celebrate the ENERGY/FEEL only and NEVER claim anything specific that happens on screen.
+celebrate the FEEL only and NEVER claim anything specific that happens on screen.
 
-Match THIS shape (a punchy title line, 1-2 vibe lines about the energy, then the game name).
-The example below is only for SHAPE — do NOT copy its words:
+ANGLE FOR THIS ONE (write from this, in fresh words): {angles[attempt]}
+
+Shape: a title line, 1-2 vibe lines, then the game name:
 ---
-Locked In ✨
-Pure momentum, edge to edge — no filler, all payoff.
+<2-4 word title> <one emoji>
+<the vibe, one or two short sentences>
 {gname} 💗
 ---
 
 Rules:
-- 3 short lines total. First line = a punchy title (1 tasteful emoji ok).
-- Middle line = the vibe/energy ONLY. Do NOT name any specific action, move, weapon,
+- 3 short lines total. First line = a 2-4 word title (1 tasteful emoji ok).
+- Middle line = the vibe ONLY. Do NOT name any specific action, move, weapon,
   character, or place (NO "swinging", "web-slinging", "parkour", "traversal", "driving",
   "NYC"/"the city", boss names, etc.) — this caption must never claim what's on screen.
 - Final line = the game's proper name "{gname}" (a heart or sparkle emoji ok).
+- It must NOT repeat recent posts. Titles already used, never reuse or rework them:
+  {'; '.join(used_titles) or '(none)'}
+- Vibe lines already used, never reuse their phrases ('big energy', 'bold swagger', 'pure
+  adrenaline', 'zero brakes', 'start to finish' are worn out):
+  {' | '.join(used_lines) or '(none)'}
 - NO hashtags (added separately), no quotes, no preamble. Return ONLY the caption."""
-    raw = _text(prompt)
-    body = "\n".join(l.strip() for l in sanitize(raw).strip().splitlines() if l.strip())[:400]
+        if why:
+            prompt += f"\n- A previous attempt was refused: {why}. Write something clearly different."
+        try:
+            raw = _text(prompt)
+        except Exception as e:
+            print(f"[content] game-level caption writer failed ({e!r}).", flush=True)
+            break
+        cand = "\n".join(l.strip() for l in sanitize(raw).strip().splitlines() if l.strip())[:400]
+        why = caption_repeats(cand, recent, gname) if cand else "empty"
+        if cand and not why:
+            body = cand
+            break
+        print(f"[content] game-level caption refused ({why}); rewriting.", flush=True)
     if not body:
-        body = f"{gname} gameplay\nPure vibes, edge to edge.\n{gname}"
+        pool = _GENERIC_FALLBACKS[:]
+        random.shuffle(pool)
+        t, v = next(((t, v) for t, v in pool if not caption_repeats(f"{t}\n{v}\n{gname}", recent, gname)), pool[0])
+        body = f"{t} ✨\n{v}\n{gname} 💗"
     tags = _reel_hashtags({"game": game}, max_tags=max_tags)
     return f"{body}\n\n{' '.join(tags)}".strip()
 
@@ -506,13 +614,24 @@ def descriptive_fill_caption(video_path=None, game: str = "") -> str:
                         observation = _with_subs(observation, _scan_subtitles(video_path, gname))
                         cand = _descriptive_caption(observation, gname)
                         ok, issues = _verify_descriptive(cand, observation) if cand else (False, "")
-                        if not ok and cand:                  # one grounded correction pass
+                        # Two correction passes (2026-12-15: one pass failed often, and the game-level
+                        # fallback then repeated 'Full Throttle'). The last pass plays safe.
+                        for _try in (2, 3):
+                            if ok or not cand:
+                                break
                             print(f"[content] descriptive FILL caption rejected "
                                   f"({issues or 'unclear'}); regenerating.", flush=True)
-                            cand = _descriptive_caption(observation, gname, avoid=issues)
-                            ok, _ = _verify_descriptive(cand, observation) if cand else (False, "")
+                            _avoid = issues if _try == 2 else (
+                                f"{issues or 'it did not match the clip'}. PLAY SAFE this time: name only the one or two things the "
+                                "observation states most plainly, in its own words, with no extra detail, "
+                                "no order of events and no added setting; keep the rest to feeling words")
+                            cand = _descriptive_caption(observation, gname, avoid=_avoid)
+                            ok, issues = _verify_descriptive(cand, observation) if cand else (False, "")
                         if ok and cand:
                             body = cand
+                        else:
+                            print(f"[content] descriptive FILL caption failed its check 3 times "
+                                  f"({issues or 'unclear'}); game-level caption.", flush=True)
         except Exception as e:
             print(f"[content] descriptive FILL caption failed ({e!r}); game-level fallback.",
                   flush=True)
