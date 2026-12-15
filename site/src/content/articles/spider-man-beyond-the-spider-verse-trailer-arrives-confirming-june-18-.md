@@ -12,6 +12,7 @@ draft: true
 sourceName: "ComicBook"
 sourceUrl: "https://comicbook.com/movies/news/first-spider-man-beyond-the-spider-verse-trailer-is-here-watch/"
 telegramMessageId: 1991
+rejected: true
 ---
 
 More than three years after *Spider-Man: Across the Spider-Verse* hit theaters, Miles Morales fans finally have their first look at **Spider-Man: Beyond the Spider-Verse**. The first trailer for the animated movie has arrived, and it points to an epic finale for the trilogy.
