@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120   # fact cards keep trying footage until one passes (2026-11-23)
     env:
-      # Claude subscription first. Only a confirmed limit permits Codex.
+      # Claude subscription first. Only a confirmed limit permits the private backup (Grok, then Codex).
       KG_SUBSCRIPTION_ONLY: "1"
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       POSTFORME_API_KEY: ${{ secrets.POSTFORME_API_KEY }}

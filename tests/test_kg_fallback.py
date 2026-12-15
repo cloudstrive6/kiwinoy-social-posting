@@ -67,13 +67,102 @@ class Fallback(unittest.TestCase):
         self.assertTrue(all(not c.kwargs["search"] for c in self.ask.call_args_list))
 
     def test_bad_login_timeout_and_rate_limit_do_not_switch(self):
-        for error in [result({"result": "invalid login"}, 1), result({"result": "rate_limit"}, 1),
-                      subprocess.TimeoutExpired("claude", 1)]:
+        for flag in ("1", None):
+            with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": flag or ""}):
+                for error in [result({"result": "invalid login"}, 1), result({"result": "rate_limit"}, 1),
+                              result({"is_error": True, "result": "429 Too Many Requests"}, 1),
+                              result({"is_error": True, "result": "authentication_error"}, 0),
+                              subprocess.TimeoutExpired("claude", 1)]:
+                    self.call.reset_mock()
+                    self.call.side_effect = [error]
+                    with self.assertRaises(client.ClaudeCodeError):
+                        client.run("p", paid_fallback=True)
+                    self.assertEqual(self.call.call_count, 1)
+        self.ask.assert_not_called()                      # a non-limit failure never goes to the backup
+        self.assertEqual(spend_guard._cooldown_cache["until"], 0.0)   # and starts no cooldown
+
+    def test_paid_key_is_never_used_even_when_set(self):
+        extra = {"ANTHROPIC_API_KEY": "sk-ant-dummy", "ANTHROPIC_AUTH_TOKEN": "dummy"}
+        for flag in ("1", ""):
+            with patch.dict(os.environ, dict(extra, KG_SUBSCRIPTION_ONLY=flag)):
+                self.call.reset_mock()
+                self.call.side_effect = [result({"result": "invalid login"}, 1)]
+                with self.assertRaises(client.ClaudeCodeError):
+                    client.run("p", model="opus", paid_fallback=True, api_fallback_model="sonnet")
+                self.assertEqual(self.call.call_count, 1)           # no second, paid attempt
+                env, cmd = self.call.call_args.kwargs["env"], self.call.call_args.args[0]
+                for name in extra:
+                    self.assertNotIn(name, env)
+                self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], "dummy")
+                self.assertEqual(cmd[cmd.index("--model") + 1], "opus")
+        # With no subscription token in the cloud there is no attempt at all, never the key.
+        with patch.dict(os.environ, dict(extra, CLAUDE_CODE_OAUTH_TOKEN="", GITHUB_ACTIONS="true")):
             self.call.reset_mock()
-            self.call.side_effect = [error]
-            with self.assertRaises(client.ClaudeCodeError):
+            with self.assertRaisesRegex(client.ClaudeCodeError, "subscription token"):
                 client.run("p")
+            self.call.assert_not_called()
+        import ast
+        for root in ("core", "agents", "tools"):
+            for file in Path(root).rglob("*.py"):
+                src = file.read_text(encoding="utf8")
+                self.assertNotIn("ANTHROPIC_API_KEY", src.replace('"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"', ""), file)
+                for node in ast.walk(ast.parse(src)):
+                    if isinstance(node, (ast.Import, ast.ImportFrom)):
+                        names = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
+                        self.assertFalse(any(n.split(".")[0] == "anthropic" for n in names), file)
+
+    def test_quota_goes_to_backup_without_the_flag(self):
+        del os.environ["KG_SUBSCRIPTION_ONLY"]
+        self.ask.side_effect = ["ok", review()]
+        self.assertEqual(client.run("p", paid_fallback=True), "ok")
+        self.assertEqual(self.call.call_count, 1)
+        self.assertEqual(self.ask.call_count, 2)
+        self.assertEqual(client.last_provider(), client.BACKUP_PROVIDER)
+        self.assertGreater(spend_guard._cooldown_cache["until"], 0)
+
+    def test_thumbnail_vision_runs_on_the_subscription(self):
+        from core import vision
+        verdict = {"relevant": 8, "scroll_stopping": 6, "issues": [], "verdict": "good"}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {"anthropic": None}):
+            image = Path(tmp) / "thumb.jpg"
+            image.write_bytes(b"jpeg")
+            self.call.return_value = result({"result": json.dumps(verdict)})
+            out = vision.judge_thumbnail(image, topic="fixture")
+            self.assertEqual((out["relevant"], out["model"]), (8.0, "claude-haiku-4-5"))
+            cmd, env = self.call.call_args.args[0], self.call.call_args.kwargs["env"]
+            self.assertEqual(cmd[cmd.index("--allowedTools") + 1], "Read")
+            self.assertEqual(cmd[cmd.index("--model") + 1], "claude-haiku-4-5")
+            self.assertIn(str(image.resolve()), self.call.call_args.kwargs["input"])
+            self.assertNotIn("ANTHROPIC_API_KEY", env)
+            # A confirmed limit sends the same image to the reviewed backup as an attachment.
+            self.call.reset_mock()
+            self.call.return_value = quota()
+            self.ask.side_effect = [json.dumps(verdict), review()]
+            out = vision.rate_character_render(image, subject="fixture")
+            self.assertEqual(out["model"], client.BACKUP_PROVIDER)
             self.assertEqual(self.call.call_count, 1)
+            self.assertEqual([c.kwargs["images"] for c in self.ask.call_args_list],
+                             [(str(image.resolve()),)] * 2)
+
+    def test_vision_failure_keeps_the_openai_fallback(self):
+        from core import vision
+        self.call.return_value = result({"result": "invalid login"}, 1)
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(vision, "_judge_openai", return_value={"relevant": 5}) as openai_judge:
+            image = Path(tmp) / "thumb.jpg"
+            image.write_bytes(b"jpeg")
+            out = vision.judge_thumbnail(image, topic="fixture")
+        self.assertEqual(out["model"], vision.OPENAI_MODEL)
+        openai_judge.assert_called_once()
+        self.ask.assert_not_called()
+
+    def test_anthropic_writer_provider_runs_on_the_subscription(self):
+        from core import claude_client
+        with patch.dict(sys.modules, {"anthropic": None}):
+            self.call.return_value = result({"result": " caption "})
+            self.assertEqual(claude_client.write("prompt", system="voice"), "caption")
+        self.assertIn("voice", self.call.call_args.kwargs["input"])
+        self.assertNotIn("ANTHROPIC_API_KEY", self.call.call_args.kwargs["env"])
 
     def test_verified_research(self):
         self.ask.side_effect = ["ok", review()]
@@ -149,9 +238,30 @@ class Fallback(unittest.TestCase):
                 with self.assertRaises(client.ClaudeCodeError):
                     client.run("not for logs")
             self.assertEqual(send.call_count, 2)
-            self.assertIn("Trying Codex", send.call_args_list[0].args[0])
+            self.assertIn("Trying the private backup (Grok, then Codex)", send.call_args_list[0].args[0])
             self.assertIn("No paid retry", send.call_args_list[1].args[0])
             self.assertNotIn("not for logs", str(send.call_args_list))
+            self.assertEqual(self.ask.call_count, 1)              # no second dispatch
+            self.assertEqual(self.call.call_count, 1)             # and no paid or Claude retry
+
+    def test_down_backup_alerts_once_per_limit_window(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "GITHUB_JOB": "reel", "GITHUB_REPOSITORY": "example/test", "RUNNER_TEMP": tmp}), \
+                patch("core.notify.telegram", return_value=True) as send:
+            self.ask.side_effect = RuntimeError("worker run failed")
+            for run_id in ("51", "52", "53"):                    # three separate runs
+                with patch.dict(os.environ, {"GITHUB_RUN_ID": run_id}):
+                    with self.assertRaises(client.ClaudeCodeError):
+                        client.run("p")
+            self.assertEqual(self.ask.call_count, 1)
+            spend_guard._cooldown_cache["relay_until"] = 0.0    # an hour later: one more try
+            with patch.dict(os.environ, {"GITHUB_RUN_ID": "54"}):
+                with self.assertRaises(client.ClaudeCodeError):
+                    client.run("p")
+            self.assertEqual(self.ask.call_count, 2)
+            alerts = [c.args[0] for c in send.call_args_list]
+            self.assertEqual(sum("could not complete" in a for a in alerts), 1)
+            self.assertEqual(self.call.call_count, 1)             # Claude itself only once
 
     def test_no_smoke_or_normal_alerts(self):
         with patch("core.notify.telegram") as send:
@@ -217,6 +327,25 @@ class Fallback(unittest.TestCase):
         self.call.return_value = result({"result": "normal"})
         self.assertEqual(client.run("p"), "normal")
         self.assertEqual(self.call.call_count, 1)
+        self.assertNotIn("ANTHROPIC_API_KEY", self.call.call_args.kwargs["env"])
+
+    def test_every_claude_workflow_is_subscription_only(self):
+        seen = 0
+        for f in Path(".github/workflows").glob("*.yml"):
+            src = f.read_text(encoding="utf8")
+            self.assertNotIn("ANTHROPIC_API_KEY", src, f.stem)
+            for name, job in yaml.safe_load(src)["jobs"].items():
+                envs = [job.get("env") or {}] + [s.get("env") or {} for s in job.get("steps", [])]
+                if not any("CLAUDE_CODE_OAUTH_TOKEN" in e for e in envs):
+                    continue
+                seen += 1
+                self.assertTrue(any(e.get("KG_SUBSCRIPTION_ONLY") == "1" for e in envs), f"{f.stem}:{name}")
+                tokens = [e["SUBSCRIPTION_DISPATCH_TOKEN"] for e in envs if "SUBSCRIPTION_DISPATCH_TOKEN" in e]
+                self.assertTrue(tokens, f"{f.stem}:{name}")
+                for token in tokens:
+                    guarded = "refs/heads/main" in token or "refs/heads/main" in str(job.get("if", ""))
+                    self.assertTrue(guarded, f"{f.stem}:{name}")
+        self.assertGreaterEqual(seen, 21)
 
     def test_new_vision_paths_attach_explicit_images(self):
         import ast
@@ -269,7 +398,7 @@ class Fallback(unittest.TestCase):
                 patch.object(Path, "resolve", lambda p, **kw:p):
             result = claims.judge("game", case, clips)
         self.assertEqual(result["claims"][0]["verdict"], "unclear")
-        self.assertEqual(result["model"], "codex-private-reviewed")
+        self.assertEqual(result["model"], "private-backup-reviewed")
         self.assertEqual(self.ask.call_count, 2)
         for call in self.ask.call_args_list:
             self.assertEqual(call.kwargs["images"], ("sheet1.jpg","sheet2.jpg","hud1.jpg","hud2.jpg"))

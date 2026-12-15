@@ -133,7 +133,6 @@ def main() -> int:
         print(to_md(a.show, json.loads(data)) if data else "no log yet")
         return 0
     from core import claude_code
-    claude_code._anthropic_key = lambda: ""  # subscription only: never fall back to the paid API
     if not claude_code.available_token():
         raise SystemExit("CLAUDE_CODE_OAUTH_TOKEN is not set (the log runs on the subscription, never the paid API)")
     have = {f.get("fileName", "") for f in b2_store._list_names("footage-log/")}

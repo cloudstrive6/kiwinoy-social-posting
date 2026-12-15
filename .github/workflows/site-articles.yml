@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      KG_SUBSCRIPTION_ONLY: "1"   # Claude subscription only; a confirmed limit goes to the private backup (Grok, then Codex). Never the paid API key.
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}  # so the DRAFT approval ping actually sends
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

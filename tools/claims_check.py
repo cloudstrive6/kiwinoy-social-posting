@@ -218,7 +218,7 @@ def judge(game: str, b: dict, clips: dict) -> dict:
                            ranges="\n\n".join(parts) or "(no footage)", logs="\n\n".join(logs) or "(none)",
                            facts=footage_facts([k for k, _, _ in rs]), sheets="\n".join(sheets) or "(none)")
     reply = claude_code.run(prompt, model=MODEL, allowed_tools="Read", timeout=900,
-                            images=sheets, paid_fallback=False)
+                            images=sheets)
     m = re.search(r"\{.*\}", reply, re.S)
     try:
         res = json.loads(m.group(0)) if m else {"claims": [], "error": reply[:500]}
@@ -342,7 +342,6 @@ def main() -> int:
             print(e)
             return 1
     from core import claude_code
-    claude_code._anthropic_key = lambda: ""  # subscription only: never fall back to the paid API
     if not claude_code.available_token():
         raise SystemExit("CLAUDE_CODE_OAUTH_TOKEN is not set (the check runs on the subscription, never the paid API)")
     only = set(filter(None, a.only.split(",")))

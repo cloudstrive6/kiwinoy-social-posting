@@ -239,7 +239,7 @@ class Cooldown(Base):
         super().setUp()
         for p in [patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "1", "CLAUDE_CODE_OAUTH_TOKEN": "dummy",
                                           "SUBSCRIPTION_DISPATCH_TOKEN": "dummy"}),
-                  patch.object(client, "_codex", return_value="from-relay"),
+                  patch.object(client, "_backup", return_value="from-relay"),
                   patch.object(client, "_workflow_alert"),
                   patch.object(sys, "argv", ["x"])]:
             p.start()
@@ -250,7 +250,7 @@ class Cooldown(Base):
         self.addCleanup(p.stop)
 
     def review_ok(self):
-        return patch.object(client, "_reviewed_codex", return_value="from-relay")
+        return patch.object(client, "_reviewed_backup", return_value="from-relay")
 
     def test_confirmed_limit_stores_reset_and_later_calls_skip_claude(self):
         self.cli.side_effect = client._Quota("limit")
@@ -265,24 +265,35 @@ class Cooldown(Base):
         self.assertEqual(self.cli.call_count, 1)          # Claude was not called again
         self.assertFalse(relay.call_args.kwargs.get("announce", True))
 
-    def test_cooldown_skips_only_the_subscription_attempt_when_a_next_attempt_exists(self):
+    def test_cooldown_goes_to_the_backup_never_the_paid_key(self):
         self.state["claude_cooldown_until"] = time.time() + 3600
         with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "0", "ANTHROPIC_API_KEY": "dummy"}), \
-                patch.object(client, "_anthropic_key", return_value="dummy"):
-            self.cli.side_effect = None
-            self.cli.return_value = "from-next-attempt"
-            self.assertEqual(client.run("p"), "from-next-attempt")
-        envs = [c.args[2] for c in self.cli.call_args_list]
-        self.assertEqual(len(envs), 1)
-        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", envs[0])      # the API-key attempt, as before
+                self.review_ok() as relay:
+            self.assertEqual(client.run("p", paid_fallback=True), "from-relay")
+        self.cli.assert_not_called()                     # no Claude call and no API-key call
+        self.assertFalse(relay.call_args.kwargs.get("announce", True))
 
-    def test_cooldown_with_no_other_attempt_raises_without_calling_claude(self):
+    def test_cooldown_with_the_backup_down_raises_without_calling_anything(self):
         self.state["claude_cooldown_until"] = time.time() + 3600
-        with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "0"}), \
-                patch.object(client, "_anthropic_key", return_value=""):
+        self.state["relay_down_until"] = time.time() + 600
+        with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": "0", "ANTHROPIC_API_KEY": "dummy"}):
             with self.assertRaises(client.ClaudeCodeError):
                 client.run("p")
         self.cli.assert_not_called()
+        client._backup.assert_not_called()
+
+    def test_backup_outage_is_stored_once_per_limit_window(self):
+        window = time.time() + 7200
+        self.state["claude_cooldown_until"] = window
+        self.assertTrue(sg.record_relay_failure())
+        self.assertFalse(sg.record_relay_failure())
+        self.assertLessEqual(self.state["relay_down_until"], time.time() + 3601)
+        sg._cooldown_cache.clear()          # a later run reads it back from the state
+        self.assertGreater(sg.relay_down_remaining_minutes(), 59)
+        self.assertFalse(sg.record_relay_failure())
+        self.state["claude_cooldown_until"] = window + 3600          # a new limit window
+        sg._cooldown_cache.clear()
+        self.assertTrue(sg.record_relay_failure())
 
     def test_reset_epoch_in_the_message_is_used(self):
         t = int(time.time()) + 7200

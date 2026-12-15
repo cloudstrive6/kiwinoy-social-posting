@@ -81,7 +81,8 @@ trends:
     ig_story_cta_sub: "Tap the link in bio"
 models:
   # Caption/beats writer. "claude_code" = your Claude subscription token (FREE),
-  # "openai" = gpt-4.1 (paid), "anthropic" = Anthropic API key (paid).
+  # "openai" = gpt-4.1 (paid), "anthropic" = also the Claude subscription (the paid
+  # Anthropic API key is never used, 2026-12-15).
   writer_provider: claude_code
   writer_openai: gpt-4.1
   writer_anthropic: claude-sonnet-4-6
@@ -544,10 +545,11 @@ reels:
     # random cloud pool. Full-game concats still use the curated pool (iconic shots).
     clip_bg_from_video: true
     # VISION judge (Phase 2): Claude Haiku rates each variant for relevance + scroll-
-    # stopping and PICKS the best (~half a cent/thumbnail). Needs ANTHROPIC_API_KEY;
-    # fails open to the free heuristic inspector on any error / no key.
+    # stopping and PICKS the best. Runs on the Claude subscription (never the paid API key;
+    # a confirmed limit goes to the reviewed private backup); fails open to OpenAI, then to
+    # the free heuristic inspector on any error.
     vision_judge: true
-    vision_model: claude-haiku-4-5   # 1st choice (Anthropic)
+    vision_model: claude-haiku-4-5   # 1st choice (Claude subscription)
     vision_openai_model: gpt-4o-mini # fallback if Anthropic errors/unfunded (OpenAI)
     cutout_auto: true                # no curated render? auto-cut the hero from the stills (rembg)
     cutout_model: u2net_human_seg    # isolates the PERSON (ignores HUD/scenery) — best for game heroes

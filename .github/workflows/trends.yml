@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 20
     env:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      KG_SUBSCRIPTION_ONLY: "1"   # Claude subscription only; a confirmed limit goes to the private backup (Grok, then Codex). Never the paid API key.
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}          # stunning on-topic AI scene fallback
       POSTFORME_API_KEY: ${{ secrets.POSTFORME_API_KEY }}    # AUTOPOST: FB + Threads + IG story

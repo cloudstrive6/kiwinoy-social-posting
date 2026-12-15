@@ -468,7 +468,7 @@ def fan_critic(card: dict, observation: str, subtitles: str, gname: str,
         "instead. Reply with JSON only: "
         '{"score": <1-10>, "filler": ["..."], "wrong": ["..."], "better": "..."}')
     try:
-        d = extract_json(claude_code.run(prompt, timeout=200, paid_fallback=False))
+        d = extract_json(claude_code.run(prompt, timeout=200))
         notes = "; ".join([f"filler: {x}" for x in d.get("filler", [])] + [f"wrong: {x}" for x in d.get("wrong", [])])
         if d.get("better"):
             notes += f"; a fan wants: {d['better']}"
@@ -1152,7 +1152,7 @@ def _check_card(card: dict, observation: str, subtitles: str, gname: str,
         # Subscription only (Bryce, 2026-11-23: "yes subscription only"): never the paid Anthropic API or
         # OpenAI. If the subscription cannot run the check, the card is refused below, not posted unchecked.
         from core import claude_code
-        d = extract_json(claude_code.run(prompt, timeout=200, paid_fallback=False))
+        d = extract_json(claude_code.run(prompt, timeout=200))
         return d.get("ok") is True, str(d.get("issues", "")).strip()  # "false" as text is not a pass
     except Exception as e:
         # Fail CLOSED (2026-11-23, footage-truth review): a check that could not run used to pass the

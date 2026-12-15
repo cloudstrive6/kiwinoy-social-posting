@@ -214,8 +214,8 @@ def research(game: str, gname: str, existing: list[dict], n: int, st: dict) -> l
         '"quote": "Outlet: \\"exact words\\"", "wow": 1-5, '
         '"pairs_with": "the kind of footage it suits, a few words", "fit": ["...", "..."]}]}'
     )
-    out = claude_code.run(prompt, web=True, model=st["model"], timeout=int(st["timeout"]),
-                          paid_fallback=False)   # subscription only (no paid API without Bryce's OK)
+    # Subscription only, never the paid API.
+    out = claude_code.run(prompt, web=True, model=st["model"], timeout=int(st["timeout"]))
     facts = [f for f in (_json(out).get("facts") or []) if isinstance(f, dict) and f.get("fact")]
     log(f"research returned {len(facts)} candidate(s)")
     return facts
@@ -255,8 +255,8 @@ def check(gname: str, cands: list[dict], existing: list[dict], st: dict) -> list
         'URLs you opened that support it"], "quote": "Outlet: \\"exact words from the page\\"", '
         '"fit": ["..."], "reason": "one short line"}]}'
     )
-    out = claude_code.run(prompt, web=True, model=st["model"], timeout=int(st["timeout"]),
-                          paid_fallback=False)   # subscription only (no paid API without Bryce's OK)
+    # Subscription only, never the paid API.
+    out = claude_code.run(prompt, web=True, model=st["model"], timeout=int(st["timeout"]))
     res = [r for r in (_json(out).get("results") or []) if isinstance(r, dict)]
     log(f"check returned {len(res)} verdict(s)")
     return res

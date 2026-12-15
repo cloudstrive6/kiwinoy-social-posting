@@ -13,6 +13,8 @@ What lives here, all with no AI and no media work:
   3. Attempt markers: the backup cron skips a slot its primary already attempted.
   4. Claude usage-limit cooldown: after a CONFIRMED limit, later runs skip Claude until
      the stored reset time (now + 5 h when the reset is unknown).
+  5. Private backup outage: when the backup (Grok, then Codex) also fails during a
+     limit, later calls skip it for up to an hour and Telegram hears about it once.
 
 State is one small JSON asset on the existing 'footage' GitHub release, the same
 mechanism as the last-posted markers in core/gh_release.py. Every read or write fails
@@ -231,3 +233,41 @@ def claude_cooldown_remaining_minutes() -> float:
         except Exception:
             _cooldown_cache["until"] = 0.0
     return max(0.0, (_cooldown_cache["until"] - time.time()) / 60.0)
+
+
+# ------------------------------------------- private backup (Grok, then Codex) outage
+# Added 2026-12-15: while Claude is capped every call goes to the private backup. When
+# that backup is down too, later calls must not dispatch again and again (one alert per
+# Claude limit window, no retry storm, and never a paid retry).
+RELAY_RETRY_MINUTES = 60.0
+
+
+def record_relay_failure() -> bool:
+    """Store that the private backup failed while Claude is capped: later calls skip it
+    for up to RELAY_RETRY_MINUTES (never past the Claude cooldown). Returns True only
+    for the first failure in the current Claude limit window, so the caller alerts once."""
+    now = time.time()
+    claude_cooldown_remaining_minutes()                 # loads the limit window once
+    window = float(_cooldown_cache.get("until") or 0)
+    state = _load()
+    known = _cooldown_cache.get("relay_alerted_for", state.get("relay_alerted_for"))
+    first = known is None or float(known) != window
+    until = now + RELAY_RETRY_MINUTES * 60
+    if window > now:
+        until = min(until, window)
+    state["relay_down_until"] = until
+    state["relay_alerted_for"] = window
+    _save(state)
+    _cooldown_cache["relay_until"] = until
+    _cooldown_cache["relay_alerted_for"] = window
+    return first
+
+
+def relay_down_remaining_minutes() -> float:
+    """Minutes left before the private backup may be tried again (0 when it may)."""
+    if "relay_until" not in _cooldown_cache:
+        try:
+            _cooldown_cache["relay_until"] = float(_load().get("relay_down_until") or 0)
+        except Exception:
+            _cooldown_cache["relay_until"] = 0.0
+    return max(0.0, (_cooldown_cache["relay_until"] - time.time()) / 60.0)

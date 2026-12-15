@@ -1,7 +1,9 @@
 """Vision judge — rates thumbnails and character renders, cheapest-first.
 
-Two public raters, both over the same fail-open chain (Claude **Haiku** ~$0.006 ->
-**OpenAI** vision -> None so the caller falls back to a free heuristic / keeps going):
+Two public raters, both over the same fail-open chain (Claude **Haiku** on the
+subscription through core.claude_code, so a confirmed limit goes to the reviewed private
+backup -> **OpenAI** vision -> None so the caller falls back to a free heuristic / keeps
+going). The paid Anthropic API key is never used (2026-12-15):
   - judge_thumbnail(...)        : does a finished thumbnail match its video + stop a scroll?
   - rate_character_render(...)  : is an image a clean, front-facing, high-quality render
                                   of a given character (for the thumbnail foreground)?
@@ -12,7 +14,7 @@ import base64
 from pathlib import Path
 from typing import Callable, Optional
 
-ANTHROPIC_MODEL = "claude-haiku-4-5"   # $1/$5 per 1M — plenty for QC
+ANTHROPIC_MODEL = "claude-haiku-4-5"   # Claude model for QC (subscription, not the API)
 OPENAI_MODEL = "gpt-4o-mini"           # cheap OpenAI vision fallback
 
 _THUMB_PROMPT = (
@@ -70,31 +72,20 @@ def _b64(image_path) -> str:
     return base64.standard_b64encode(Path(image_path).read_bytes()).decode("ascii")
 
 
-def _judge_anthropic(image_path, prompt: str, model: str) -> Optional[dict]:
-    try:
-        from core.config import CONFIG  # importing loads .env
-        key = (CONFIG.anthropic_api_key or "").strip()
-    except Exception:
-        import os
-        key = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
-    if not key:
-        return None
+def _judge_claude(image_path, prompt: str, model: str) -> Optional[dict]:
+    """Claude looks at the image with the Read tool on the subscription. A confirmed limit
+    goes to the reviewed private backup with the image attached. Any failure -> None."""
     try:
         import json
 
-        import anthropic
-        msg = anthropic.Anthropic(api_key=key).messages.create(
-            model=model, max_tokens=320,
-            messages=[{"role": "user", "content": [
-                {"type": "image", "source": {"type": "base64",
-                                             "media_type": "image/jpeg", "data": _b64(image_path)}},
-                {"type": "text", "text": prompt},
-            ]}],
-        )
-        text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
+        from core import claude_code
+        path = Path(image_path).resolve()          # the CLI's cwd differs
+        text = claude_code.run(
+            f"Use the Read tool to open this image first.\n\n{prompt}\n\nImage:\n1. {path}",
+            model=model, allowed_tools="Read", images=[path], timeout=240)
         return json.loads(text[text.find("{"): text.rfind("}") + 1])
     except Exception as e:
-        print(f"[vision] anthropic judge failed ({e!r})", flush=True)
+        print(f"[vision] claude judge failed ({e!r})", flush=True)
         return None
 
 
@@ -117,8 +108,9 @@ def _judge_openai(image_path, prompt: str, model: str) -> Optional[dict]:
 
 
 def _rate(image_path, prompt: str, normalize: Callable, model: str, openai_model: str) -> Optional[dict]:
-    d = _judge_anthropic(image_path, prompt, model)
-    used = model
+    d = _judge_claude(image_path, prompt, model)
+    from core import claude_code
+    used = claude_code.last_provider() or model     # the reviewed backup, when it answered
     if d is None:
         d = _judge_openai(image_path, prompt, openai_model)
         used = openai_model

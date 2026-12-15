@@ -53,15 +53,12 @@ Copy `.env.example` to `.env` and paste your keys:
 OPENAI_API_KEY=sk-...
 POSTFORME_API_KEY=...
 CLAUDE_CODE_OAUTH_TOKEN=...
-ANTHROPIC_API_KEY=sk-ant-...   # optional (only if writer_provider: anthropic)
 ELEVENLABS_API_KEY=...         # optional (AI Taglish voiceover on reels)
 ```
 - **OpenAI** key → https://platform.openai.com/api-keys  *(trend research + images)*
 - **Post for Me** key → https://www.postforme.dev (Dashboard → API Keys)  *(publishing)*
 - **Claude Code OAuth token** → run `claude setup-token` (needs a Claude Pro/Max
   plan)  *(powers the Threads track on your subscription, no per-token billing)*
-- **Anthropic API key** → optional; only needed if you switch the FB/IG caption
-  writer to Claude (`writer_provider: anthropic`)
 - **ElevenLabs API key** → optional; adds an AI Taglish voiceover to reels. Get it
   at https://elevenlabs.io (Profile → API Keys), then set a voice in
   `config.yaml → reels.narration.voice_id`. Without it, reels render music-only.
@@ -92,7 +89,6 @@ Check the `output/<timestamp>_slotN_.../` folder — you'll see `brief.json`,
    - `OPENAI_API_KEY`
    - `POSTFORME_API_KEY`
    - `CLAUDE_CODE_OAUTH_TOKEN`
-   - `ANTHROPIC_API_KEY` *(optional)*
    - `ELEVENLABS_API_KEY` *(optional — AI Taglish voiceover on reels)*
 3. That's it. The workflow in `.github/workflows/post.yml` fires **6×/day** and
    publishes automatically. You can also trigger a manual run from the
@@ -184,7 +180,9 @@ it's current, never post speculation about something already decided) and a
 
 **Everything LLM runs on your Claude subscription token (free):** research,
 caption/beats writing, the Threads posts, and the fact-check all use
-`CLAUDE_CODE_OAUTH_TOKEN` (with `ANTHROPIC_API_KEY` as fallback). **The only paid
+`CLAUDE_CODE_OAUTH_TOKEN`. On a confirmed usage limit a step goes to the private
+backup (Grok, then Codex) and must pass an independent review; the paid Anthropic API
+key is never used. **The only paid
 piece is the image/video generator** (`gpt-image-1` on OpenAI). Flip
 `models.writer_provider` back to `openai` in `config.yaml` if you ever want to.
 

@@ -58,11 +58,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60   # the hook chain may use up to 20 min when its first tries fail (2026-11-23)
     env:
-      # Caption/hook run on the Claude subscription token (free); ANTHROPIC is the
-      # fallback, OpenAI after that. TikTok now publishes via Post for Me DRAFTS
+      # Caption/hook run on the Claude subscription token (free); a confirmed limit goes
+      # to the private backup (Grok, then Codex), never the paid API key. TikTok now publishes via Post for Me DRAFTS
       # (config tiktok.via: postforme) — needs POSTFORME_API_KEY; ZERNIO kept as fallback.
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      KG_SUBSCRIPTION_ONLY: "1"   # Claude subscription only; a confirmed limit goes to the private backup (Grok, then Codex). Never the paid API key.
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       # Required for the TikTok DRAFT post (PfM) — unset -> renders but SKIPS the post.
       POSTFORME_API_KEY: ${{ secrets.POSTFORME_API_KEY }}

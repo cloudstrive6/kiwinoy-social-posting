@@ -4,7 +4,7 @@ Routes text generation based on config.yaml:
   models.writer_provider =
     "claude_code"  -> Claude via CLAUDE_CODE_OAUTH_TOKEN (FREE on your plan)
     "openai"       -> gpt-4.1 (paid)
-    "anthropic"    -> Anthropic API key (paid)
+    "anthropic"    -> Claude subscription via core.claude_client (never the paid API key)
 
 Switching providers is a one-line config change; no agent code changes.
 """

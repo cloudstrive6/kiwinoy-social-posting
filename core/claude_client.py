@@ -1,41 +1,18 @@
-"""Claude (Anthropic) helper — the writer brain for captions + Threads posts.
+"""Claude helper for `models.writer_provider: anthropic` (or `claude`).
 
-Model is read from config.yaml -> models.writer so you can swap it without code
-changes (claude-sonnet-4-6 by default; bump to claude-opus-4-8 for max quality).
+Since 2026-12-15 this runs on the Claude SUBSCRIPTION through core.claude_code, never on
+the paid Anthropic API key: Claude first, then on a confirmed usage limit the reviewed
+private backup (Grok, then Codex). The model is still read from config.yaml
+(models.writer, else models.writer_anthropic), so the writer keeps the same model.
 """
 from __future__ import annotations
 
-from typing import Optional
-
-from anthropic import Anthropic
-
 from .config import CONFIG
-
-_client: Optional[Anthropic] = None
-
-
-def client() -> Anthropic:
-    global _client
-    if _client is None:
-        key = CONFIG.anthropic_api_key
-        if not key:
-            raise RuntimeError(
-                "ANTHROPIC_API_KEY is not set. Add it to .env (local) or to your "
-                "GitHub Actions secrets (cloud)."
-            )
-        _client = Anthropic(api_key=key)
-    return _client
 
 
 def write(prompt: str, system: str = "") -> str:
     """Generate text with Claude. Returns the message text."""
-    model = CONFIG.models["writer"]
-    max_tokens = int(CONFIG.models.get("writer_max_tokens", 1024))
-    msg = client().messages.create(
-        model=model,
-        max_tokens=max_tokens,
-        system=system or None,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    parts = [b.text for b in msg.content if getattr(b, "type", "") == "text"]
-    return "".join(parts).strip()
+    from core import claude_code
+    model = CONFIG.models.get("writer") or CONFIG.models.get("writer_anthropic")
+    full = (system + "\n\n" + prompt).strip() if system else prompt
+    return claude_code.run(full, web=False, model=model).strip()

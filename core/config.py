@@ -51,10 +51,6 @@ class _Config:
         return v.strip()
 
     @property
-    def anthropic_api_key(self) -> str:
-        return self._key("ANTHROPIC_API_KEY")
-
-    @property
     def openai_api_key(self) -> str:
         return self._key("OPENAI_API_KEY")
 

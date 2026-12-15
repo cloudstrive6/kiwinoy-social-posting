@@ -542,15 +542,14 @@ def _writer_model() -> str | None:
 
 
 def _text(prompt: str, timeout: int = 120, model: str | None = None) -> str:
-    """Claude text generation with an OpenAI fallback. Tries the Claude chain
-    (Max OAuth -> Anthropic API key); if BOTH are unavailable (expired token, out
-    of usage, $0 API credits), falls back to the funded OpenAI writer so we keep
-    getting real hooks/captions instead of generic placeholders."""
+    """Claude text generation with an OpenAI fallback. Tries the Claude chain (Max
+    OAuth, then the reviewed private backup on a confirmed limit); if BOTH are
+    unavailable, falls back to the funded OpenAI writer (not in the strict
+    subscription-only mode) so we keep getting real hooks/captions."""
     from core import claude_code, openai_client
 
     try:
-        return claude_code.run(prompt, timeout=timeout, model=model,
-                               api_fallback_model=(CONFIG.models.get("claude_model") if model else None))
+        return claude_code.run(prompt, timeout=timeout, model=model)
     except Exception as e:   # ClaudeCodeError, a timeout, anything — never lose the write
         if claude_code._subscription_only():
             raise
@@ -636,8 +635,7 @@ def _observe_clip(cands: list, gname: str, duration: float = 0.0) -> str:
     for _try in range(2):
         try:
             return sanitize(claude_code.run(claude_prompt, allowed_tools="Read", timeout=180, images=cands,
-                                            model=_writer_model(),
-                                            api_fallback_model=CONFIG.models.get("claude_model"))).strip()
+                                            model=_writer_model())).strip()
         except claude_code.ClaudeCodeError as e:
             if claude_code._subscription_only():
                 raise

@@ -74,7 +74,8 @@ A new PC (or no PC) does NOT interrupt posting. The only thing needing a PC is
 ## GitHub Actions secrets (already set)
 
 `CLAUDE_CODE_OAUTH_TOKEN` (research/captions/lore via subscription),
-`ANTHROPIC_API_KEY` (fallback), `OPENAI_API_KEY` (legacy image gen, mostly unused
+`SUBSCRIPTION_DISPATCH_TOKEN` (private backup, Grok then Codex, main branch only;
+`ANTHROPIC_API_KEY` is no longer passed to any workflow and is never used), `OPENAI_API_KEY` (legacy image gen, mostly unused
 now), `POSTFORME_API_KEY` (publishing), `ELEVENLABS_API_KEY` (optional VO).
 `GH_TOKEN` is the workflow's `github.token` (reels.yml has `permissions: contents:
 write` so it can update the used-clip ledger).
