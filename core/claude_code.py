@@ -105,9 +105,14 @@ class _Quota(ClaudeCodeError):
     pass
 
 
+# A confirmed SUBSCRIPTION limit only. A plain rate limit ("you hit your rate limit") is
+# not a quota and must never switch to the backup (2026-12-15 review).
+_NOT_RATE = r"(?:(?!\brate\b)[\w -]){0,40}"
 _LIMIT = re.compile(
-    r"hit your (?:[\w -]{0,40})limit\b|(?:subscription|weekly|session|usage) limit (?:reached|hit|exceeded)"
-    r"|(?:you.ve )?reached your (?:[\w -]{0,40})limit\b|limit\s*[·•]\s*resets", re.I)
+    r"hit your " + _NOT_RATE + r"limit\b"
+    r"|(?:subscription|weekly|session|usage|\d+[- ]hour) limit (?:reached|hit|exceeded)"
+    r"|(?:you.ve )?reached your " + _NOT_RATE + r"limit\b"
+    r"|(?<!rate )limit\s*[·•∙]\s*resets", re.I)
 
 
 def _subscription_only() -> bool:
@@ -283,7 +288,10 @@ def _backup(prompt, timeout, web, allowed_tools, images):
     # required search proof. Do not log remote exceptions, which may contain request metadata.
     try:
         answer = ask(prompt, images=tuple(attachments), search=web, timeout=timeout)
-    except RuntimeError:
+    except RuntimeError as exc:
+        if getattr(exc, "setup", False):
+            # A local setup problem fails this call only; the worker is not marked down.
+            raise ClaudeCodeError("Private backup request could not be prepared") from None
         raise _RelayDown("Private subscription relay could not complete the request") from None
     if not isinstance(answer, str) or not answer.strip():
         raise ClaudeCodeError("Empty private subscription response")

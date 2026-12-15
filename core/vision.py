@@ -2,8 +2,9 @@
 
 Two public raters, both over the same fail-open chain (Claude **Haiku** on the
 subscription through core.claude_code, so a confirmed limit goes to the reviewed private
-backup -> **OpenAI** vision -> None so the caller falls back to a free heuristic / keeps
-going). The paid Anthropic API key is never used (2026-12-15):
+backup -> **OpenAI** vision, skipped in the strict subscription-only mode -> None so the
+caller falls back to a free heuristic / keeps going). The paid Anthropic API key is never
+used (2026-12-15):
   - judge_thumbnail(...)        : does a finished thumbnail match its video + stop a scroll?
   - rate_character_render(...)  : is an image a clean, front-facing, high-quality render
                                   of a given character (for the thumbnail foreground)?
@@ -111,7 +112,9 @@ def _rate(image_path, prompt: str, normalize: Callable, model: str, openai_model
     d = _judge_claude(image_path, prompt, model)
     from core import claude_code
     used = claude_code.last_provider() or model     # the reviewed backup, when it answered
-    if d is None:
+    if d is None and not claude_code._subscription_only():
+        # Paid OpenAI vision only outside the strict subscription-only mode; there the
+        # caller gets None and uses its free heuristic (2026-12-15 review).
         d = _judge_openai(image_path, prompt, openai_model)
         used = openai_model
     return normalize(d, used) if d is not None else None

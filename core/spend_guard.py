@@ -23,6 +23,7 @@ open (a state problem must never stop posting, only the spend does).
 from __future__ import annotations
 
 import re
+import threading
 import time
 from typing import Any, Optional
 
@@ -240,27 +241,36 @@ def claude_cooldown_remaining_minutes() -> float:
 # that backup is down too, later calls must not dispatch again and again (one alert per
 # Claude limit window, no retry storm, and never a paid retry).
 RELAY_RETRY_MINUTES = 60.0
+_relay_lock = threading.Lock()      # parallel claims checks may fail at the same moment
 
 
 def record_relay_failure() -> bool:
     """Store that the private backup failed while Claude is capped: later calls skip it
     for up to RELAY_RETRY_MINUTES (never past the Claude cooldown). Returns True only
-    for the first failure in the current Claude limit window, so the caller alerts once."""
-    now = time.time()
-    claude_cooldown_remaining_minutes()                 # loads the limit window once
-    window = float(_cooldown_cache.get("until") or 0)
-    state = _load()
-    known = _cooldown_cache.get("relay_alerted_for", state.get("relay_alerted_for"))
-    first = known is None or float(known) != window
-    until = now + RELAY_RETRY_MINUTES * 60
-    if window > now:
-        until = min(until, window)
-    state["relay_down_until"] = until
-    state["relay_alerted_for"] = window
-    _save(state)
-    _cooldown_cache["relay_until"] = until
-    _cooldown_cache["relay_alerted_for"] = window
-    return first
+    for the first failure in the current Claude limit window, so the caller alerts once.
+
+    The state asset is written only when this process does not already know the backup
+    is down, and only when the read actually found the asset: an empty or failed read
+    must never overwrite the cooldown, attempt markers or alert blocks."""
+    with _relay_lock:
+        now = time.time()
+        if float(_cooldown_cache.get("relay_until") or 0) > now:
+            return False                                # already recorded (another thread)
+        claude_cooldown_remaining_minutes()             # loads the limit window once
+        window = float(_cooldown_cache.get("until") or 0)
+        state = _load()
+        known = _cooldown_cache.get("relay_alerted_for", state.get("relay_alerted_for"))
+        first = known is None or float(known) != window
+        until = now + RELAY_RETRY_MINUTES * 60
+        if window > now:
+            until = min(until, window)
+        _cooldown_cache["relay_until"] = until
+        _cooldown_cache["relay_alerted_for"] = window
+        if state:
+            state["relay_down_until"] = until
+            state["relay_alerted_for"] = window
+            _save(state)
+        return first
 
 
 def relay_down_remaining_minutes() -> float:

@@ -144,17 +144,61 @@ class Fallback(unittest.TestCase):
             self.assertEqual([c.kwargs["images"] for c in self.ask.call_args_list],
                              [(str(image.resolve()),)] * 2)
 
-    def test_vision_failure_keeps_the_openai_fallback(self):
+    def test_vision_failure_uses_openai_only_outside_subscription_only(self):
         from core import vision
         self.call.return_value = result({"result": "invalid login"}, 1)
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(vision, "_judge_openai", return_value={"relevant": 5}) as openai_judge:
             image = Path(tmp) / "thumb.jpg"
             image.write_bytes(b"jpeg")
-            out = vision.judge_thumbnail(image, topic="fixture")
-        self.assertEqual(out["model"], vision.OPENAI_MODEL)
-        openai_judge.assert_called_once()
+            with patch.dict(os.environ, {"KG_SUBSCRIPTION_ONLY": ""}):
+                out = vision.judge_thumbnail(image, topic="fixture")
+            self.assertEqual(out["model"], vision.OPENAI_MODEL)
+            openai_judge.assert_called_once()
+            self.ask.assert_not_called()
+
+    def test_subscription_only_vision_never_calls_paid_openai(self):
+        from core import vision
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(vision, "_judge_openai", side_effect=AssertionError("paid OpenAI")), \
+                patch("core.openai_client.client", side_effect=AssertionError("paid OpenAI")):
+            image = Path(tmp) / "thumb.jpg"
+            image.write_bytes(b"jpeg")
+            for reply in (result({"result": "invalid login"}, 1), result({"result": "no json here"})):
+                self.call.return_value = reply
+                self.assertIsNone(vision.judge_thumbnail(image, topic="fixture"))
+                self.assertIsNone(vision.rate_character_render(image, subject="fixture"))
+            self.ask.side_effect = RuntimeError("worker run failed")   # Claude capped, backup down
+            self.call.return_value = quota()
+            self.assertIsNone(vision.judge_thumbnail(image, topic="fixture"))
+
+    def test_limit_detector_separates_quota_from_rate_limits(self):
+        for text in ["You've hit your limit · resets 1pm", "5-hour limit reached ∙ resets 3am",
+                     "Weekly usage limit reached", "Claude AI usage limit reached|1765400000",
+                     "You've hit your weekly limit · resets Fri"]:
+            self.assertTrue(client._LIMIT.search(text), text)
+        for text in ["You have reached your rate limit. Try again later.", "You hit your rate limit",
+                     "You've hit your API rate limit", "rate limit · resets in 30s",
+                     "429 Too Many Requests", "rate_limit_error"]:
+            self.assertFalse(client._LIMIT.search(text), text)
+            self.call.reset_mock()
+            self.call.side_effect = [result({"is_error": True, "result": text}, 1)]
+            with self.assertRaises(client.ClaudeCodeError):
+                client.run("p")
         self.ask.assert_not_called()
+
+    def test_local_setup_error_does_not_mark_the_backup_down(self):
+        setup = type("RelaySetupError", (RuntimeError,), {"setup": True})
+        self.ask.side_effect = setup("Missing encrypted attachment transport")
+        with patch.object(spend_guard, "record_relay_failure") as record:
+            with self.assertRaisesRegex(client.ClaudeCodeError, "could not be prepared"):
+                client.run("p")
+            record.assert_not_called()
+            self.assertEqual(spend_guard.relay_down_remaining_minutes(), 0.0)
+            self.ask.side_effect = RuntimeError("worker run failed")      # a real outage
+            with self.assertRaises(client.ClaudeCodeError):
+                client.run("p")
+            record.assert_called_once()
 
     def test_anthropic_writer_provider_runs_on_the_subscription(self):
         from core import claude_client
@@ -436,3 +480,45 @@ class Fallback(unittest.TestCase):
         self.assertNotIn("python run.py", str(smoke))
         self.assertNotIn("RELAY_SOURCE_TOKEN", str(smoke))
         self.assertIn("SUBSCRIPTION_DISPATCH_TOKEN", str(smoke))
+
+
+class RelayClient(unittest.TestCase):
+    """The real core/private_relay.py with every network call replaced."""
+    def setUp(self):
+        sys.modules.pop("core.private_relay", None)
+        import core.private_relay as relay
+        self.relay = relay
+
+    def test_local_problems_are_setup_errors(self):
+        with patch.dict(os.environ, {"SUBSCRIPTION_DISPATCH_TOKEN": ""}):
+            with self.assertRaises(self.relay.RelaySetupError):
+                self.relay.ask("p")
+        with patch.dict(os.environ, {"SUBSCRIPTION_DISPATCH_TOKEN": "dummy", "GITHUB_REPOSITORY": "other/repo"}), \
+                patch.object(self.relay, "_prepare", return_value=(None, b"k", "x" * 70000)), \
+                patch.object(self.relay, "api", side_effect=AssertionError("network")):
+            with self.assertRaisesRegex(self.relay.RelaySetupError, "attachment transport"):
+                self.relay.ask("p")
+        with patch.dict(os.environ, {"SUBSCRIPTION_DISPATCH_TOKEN": "dummy"}), \
+                patch.object(self.relay, "api", side_effect=AssertionError("network")):
+            with self.assertRaises(self.relay.RelaySetupError):
+                self.relay.ask("p", images=("missing-frame.jpg",))
+
+    def test_poll_is_capped_by_the_caller_timeout_and_cancels(self):
+        clock = [0.0]
+        calls = []
+
+        def api(repo, path, token, payload=None, download=False):
+            calls.append(path)
+            return {"workflow_run_id": 7} if path.endswith("dispatches") else {"status": "queued"}
+        with patch.dict(os.environ, {"SUBSCRIPTION_DISPATCH_TOKEN": "dummy"}), \
+                patch.object(self.relay, "_prepare", return_value=(None, b"k", "x")), \
+                patch.object(self.relay, "api", side_effect=api), \
+                patch.object(self.relay.time, "monotonic", side_effect=lambda: clock[0]), \
+                patch.object(self.relay.time, "sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+            for timeout, limit in ((600, 600), (60, self.relay.MIN_WAIT), (9999, self.relay.MAX_WAIT)):
+                clock[0], calls[:] = 0.0, []
+                with self.assertRaisesRegex(RuntimeError, "timeout"):
+                    self.relay.ask("p", timeout=timeout)
+                self.assertLess(clock[0], limit + 10)
+                self.assertGreaterEqual(clock[0], limit)
+                self.assertEqual(calls[-1], "/actions/runs/7/cancel")

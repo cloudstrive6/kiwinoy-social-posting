@@ -18,6 +18,17 @@ Z/Op1l70oHAjiT8/isczPLDemBkaXugEkk8SIiYw1zkhAgMBAAE=
 b64 = lambda b: base64.b64encode(b).decode("ascii")
 
 
+# Shortest and longest wait for one worker run. The caller's timeout sits in between, so a
+# short job is not outlived by a poll (2026-12-15 review: 1500 s outlived 20-minute jobs).
+MIN_WAIT, MAX_WAIT = 300, 1500
+
+
+class RelaySetupError(RuntimeError):
+    """A local problem before anything was sent (missing credential, unreadable image,
+    oversized input, no attachment transport). Not a sign that the worker is down."""
+    setup = True
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -46,23 +57,32 @@ def ask(prompt, images=(), search=False, timeout=360):
         raise RuntimeError("Private worker transport failed: " + type(exc).__name__) from None
 
 
-def _ask(prompt, images, search, timeout):
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    token = os.environ.get("SUBSCRIPTION_DISPATCH_TOKEN", "")
-    if not token:
-        raise RuntimeError("Missing private worker dispatch credential")
-    key = secrets.token_bytes(32)
-    cipher = AESGCM(key)
-    wrapped = serialization.load_pem_public_key(PUB).encrypt(key, padding.OAEP(
-        mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
-    body = json.dumps({"prompt":prompt,"images":[b64(Path(p).read_bytes()) for p in images],
-                       "search":bool(search)}, ensure_ascii=False).encode()
+def _prepare(prompt, images, search):
+    """Encrypt the request locally. Every failure here is a RelaySetupError."""
+    try:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        key = secrets.token_bytes(32)
+        cipher = AESGCM(key)
+        wrapped = serialization.load_pem_public_key(PUB).encrypt(key, padding.OAEP(
+            mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
+        body = json.dumps({"prompt":prompt,"images":[b64(Path(p).read_bytes()) for p in images],
+                           "search":bool(search)}, ensure_ascii=False).encode()
+    except Exception as exc:
+        raise RelaySetupError("Private worker request could not be prepared: " + type(exc).__name__) from None
     if len(body)>70_000_000:
-        raise RuntimeError("Oversized input. Split the review set.")
+        raise RelaySetupError("Oversized input. Split the review set.")
     nonce = secrets.token_bytes(12)
     data = b64(nonce + cipher.encrypt(nonce,zlib.compress(body),b"request"))
+    return cipher, wrapped, data
+
+
+def _ask(prompt, images, search, timeout):
+    token = os.environ.get("SUBSCRIPTION_DISPATCH_TOKEN", "")
+    if not token:
+        raise RelaySetupError("Missing private worker dispatch credential")
+    cipher, wrapped, data = _prepare(prompt, images, search)
     args = {"wrapped":b64(wrapped)}
     if len(data) < 60000:
         args["payload"] = data
@@ -72,12 +92,12 @@ def _ask(prompt, images, search, timeout):
         if not source or repo not in ("cloudstrive6/kiwinoy-social-posting","cloudstrive6/the-doomsday-map",
                 "cloudstrive6/doomed-doug-studio","cloudstrive6/the-filipino-standard",
                 "cloudstrive6/tfs-social-media-and-video-automation"):
-            raise RuntimeError("Missing encrypted attachment transport")
+            raise RelaySetupError("Missing encrypted attachment transport")
         sha = api(repo,"/git/blobs",source,{"content":data,"encoding":"base64"})["sha"]
         args["pointer"] = repo + ":" + sha
     meta=api(WORKER,"/actions/workflows/ask.yml/dispatches",token,{"ref":"main","inputs":args})
     rid=int(meta["workflow_run_id"])
-    end=time.monotonic()+max(1500,timeout)
+    end=time.monotonic()+min(MAX_WAIT,max(MIN_WAIT,int(timeout or 0)))
     path="/actions/runs/"+str(rid)
     while time.monotonic() < end:
         time.sleep(9)
@@ -97,4 +117,8 @@ def _ask(prompt, images, search, timeout):
         if not result["answer"].strip() or (search and not result["searched"]):
             raise RuntimeError("Missing answer or required search evidence")
         return result["answer"].strip()
+    try:        # best effort: do not leave the worker running for an answer nobody reads
+        api(WORKER,path+"/cancel",token,{})
+    except Exception:
+        pass
     raise RuntimeError(f"Private worker timeout on {rid}")

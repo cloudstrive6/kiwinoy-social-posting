@@ -295,6 +295,33 @@ class Cooldown(Base):
         sg._cooldown_cache.clear()
         self.assertTrue(sg.record_relay_failure())
 
+    def test_backup_outage_write_is_locked_and_never_from_an_empty_read(self):
+        import threading
+        self.state.update(claude_cooldown_until=time.time() + 7200, attempts={"reel": 1})
+        saves = []
+        sg._save.side_effect = lambda s: saves.append(s) or self.state.update(s) or True
+        barrier = threading.Barrier(8)
+        firsts = []
+
+        def fail_once():
+            barrier.wait()
+            firsts.append(sg.record_relay_failure())
+        threads = [threading.Thread(target=fail_once) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(firsts.count(True), 1)
+        self.assertEqual(len(saves), 1)                         # one write, not eight
+        self.assertEqual(self.state["attempts"], {"reel": 1})   # nothing else was lost
+        # A failed or empty read (asset not found) must never overwrite the stored state.
+        sg._cooldown_cache.clear()
+        saves.clear()
+        with patch.object(sg, "_load", return_value={}):
+            sg.record_relay_failure()
+        self.assertEqual(saves, [])
+        self.assertGreater(sg.relay_down_remaining_minutes(), 0)   # still skipped in-process
+
     def test_reset_epoch_in_the_message_is_used(self):
         t = int(time.time()) + 7200
         self.assertEqual(client._reset_epoch(f"limit reached|{t}"), t)
