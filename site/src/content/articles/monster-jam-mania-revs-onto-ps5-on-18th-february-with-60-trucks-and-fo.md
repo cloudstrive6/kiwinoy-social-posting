@@ -8,7 +8,7 @@ game: "monster-jam-mania"
 cover: "/covers/monster-jam-mania-revs-onto-ps5-on-18th-february-with-60-trucks-and-fo.jpg"
 date: 2026-12-16
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "PushSquare"
 sourceUrl: "https://www.pushsquare.com/news/2026/12/monster-jam-mania-looks-like-goofy-ps5-fun"
 telegramMessageId: 2185
