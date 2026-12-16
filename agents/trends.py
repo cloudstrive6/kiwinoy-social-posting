@@ -233,6 +233,32 @@ def lock_problem(title: str, age_days, topic: str = "", angle: str = "",
     return ""
 
 
+_SPOILER_RE = re.compile(
+    r"\b(?:(?<!no )spoilers?(?!-free| free)|dies|died|deaths?|killed|kills|slain|perish\w*|"
+    r"sacrific\w+|resurrect\w*|unmask\w*|survives?|cameos?|"
+    r"(?:post|mid|end)[\s-]*credits?|(?<!-)ending(?! credits)|twist|final\s+(?:scene|battle)|"
+    r"surprise\s+(?:appearance|return|character)s?|secret\s+(?:role|character)|"
+    r"returns?\s+as|revealed\s+(?:as|to\s+be)|who\s+(?:dies|survives|returns))\b", re.I)
+
+
+def spoiler_line(pick: dict, caption: str = "") -> str:
+    """The spoiler warning that must open this post's caption, or '' (Bryce, 2026-12-17:
+    "Spoilers are fine, just include a disclaimer / warning at the start of the caption").
+    Only while a topic lock sets `spoiler_warning`. Warn when the picker flagged the story
+    as a spoiler OR the topic, angle or caption uses a plot-reveal word (code backstop, so a
+    missed flag still gets the warning)."""
+    lk = topic_lock()
+    warn = str((lk or {}).get("spoiler_warning") or "").strip()
+    if not warn:
+        return ""
+    flag = pick.get("spoiler")
+    flagged = flag is True or str(flag).strip().lower() in ("true", "yes", "1")
+    text = " ".join(str(x or "") for x in (pick.get("topic"), pick.get("angle"), caption))
+    if (caption or "").lstrip().startswith(warn):
+        return ""                                  # already there: never twice
+    return warn if flagged or _SPOILER_RE.search(text) else ""
+
+
 def page_beat() -> str:
     """One line on what the page covers, for the writer and gate prompts."""
     lk = topic_lock()
@@ -441,6 +467,13 @@ def analyze(candidates: list[dict], *, games: Optional[list[str]] = None,
             + (" NO TRAILERS: never pick a trailer, teaser or TV spot story, a trailer "
                "breakdown, or 'what fans spotted in the trailer'." if lock.get("no_trailers") else "")
             + " If nothing qualifies, return an empty list; never fill the list.\n")
+        if str(lock.get("spoiler_warning") or "").strip():
+            lock_rule += (
+                "- SPOILERS are allowed, but FLAG them: add \"spoiler\": true to a pick when the "
+                "story reveals anything a fan who has not seen the film would not want to know "
+                "(who dies or survives, cameos and surprise characters, twists, the ending, "
+                "mid- or post-credits scenes), else \"spoiler\": false. Box office, review "
+                "scores and interviews with no plot detail are not spoilers.\n")
     elif pri:
         focus = (f"{focus} ALSO ON-BEAT, AND TOP PRIORITY until {pri.get('until')}: "
                  f"{' '.join(str(pri.get('topic', '')).split())} Rank every strong, genuinely new "
@@ -483,7 +516,9 @@ def analyze(candidates: list[dict], *, games: Optional[list[str]] = None,
         'Return ONLY JSON: {"picks":[{"topic":"short clear topic","why_rising":"1 line",'
         '"stage":"rising|peaking|declining","relevance":1-10,"angle":"the specific post '
         'angle/hook for KG","game":"the MCU property, Insomniac game or other game named on the beat (or \'MCU\')",'
-        '"source_index":the CANDIDATE NUMBER (integer) this pick is based on}]}. Order picks '
+        '"source_index":the CANDIDATE NUMBER (integer) this pick is based on'
+        + (',"spoiler":true|false' if lock_rule and "SPOILERS" in lock_rule else "") +
+        '}]}. Order picks '
         "best-first; include only ON-BEAT, genuinely-new rising/peaking ones.")
     try:
         d = extract_json(_text(prompt, timeout=300))   # 300: the GTA 6 facts made the prompt longer (2026-11-20)

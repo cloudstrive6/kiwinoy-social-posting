@@ -191,6 +191,9 @@ def _store_card(img, res: dict, pick: dict) -> None:
 def _deliver(res: dict, pick: dict) -> bool:
     """DRAFT mode: send the card + caption to Telegram + archive on B2. Returns True."""
     caption = res.get("caption", "")
+    warn = trends.spoiler_line(pick, caption)
+    if warn:
+        caption = f"{warn}\n\n{caption}"
     topic = res.get("topic", "")
     stage = pick.get("stage", "")
     img = res.get("image")
@@ -220,6 +223,14 @@ def _publish(res: dict, pick: dict) -> bool:
         notify.telegram(f"⚠️ Trend skipped (accuracy): {topic}\n{v.get('issues')}")
         return False
     caption = v.get("safe_caption") or res.get("caption", "")
+    # Spoiler warning first (Bryce, 2026-12-17). Threads is trimmed BEFORE the warning goes on,
+    # so the trim keeps the real hook and the warning never pushes the post past 500.
+    warn = trends.spoiler_line(pick, caption)
+    threads_caption = pd.fit_threads(caption, limit=495 - (len(warn) + 2 if warn else 0))
+    if warn:
+        caption = f"{warn}\n\n{caption}"
+        threads_caption = f"{warn}\n\n{threads_caption}"
+        print(f"   spoiler warning added: {warn}", flush=True)
 
     png = _png_bytes(img)
     done: list[str] = []
@@ -233,7 +244,7 @@ def _publish(res: dict, pick: dict) -> bool:
         try:
             # Threads has a ~500-char limit (it truncates longer posts mid-word) — send a
             # cleanly-trimmed caption; Facebook above keeps the full-length one.
-            publisher.run(pd.fit_threads(caption), png, platform_keys=["threads"], is_draft=False)
+            publisher.run(threads_caption, png, platform_keys=["threads"], is_draft=False)
             done.append("Threads")
         except Exception as e:
             done.append("Threads-FAIL"); print(f"   Threads post failed: {e!r}", flush=True)
@@ -351,6 +362,8 @@ def main() -> int:
             print(f"   skipped (screen: {res.get('screen') or res.get('error')})", flush=True)
             continue
         print(f"   caption:\n{res.get('caption')}", flush=True)
+        if trends.spoiler_line(pick, res.get("caption", "")):
+            print("   (spoiler: the live caption opens with the spoiler warning)", flush=True)
         print(f"   card: {res.get('image')} | screen {res.get('screen')}", flush=True)
         if a.dry_run:
             made += 1

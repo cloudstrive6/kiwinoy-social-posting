@@ -61,6 +61,8 @@ trends:
     only: true
     max_age_days: 2
     no_trailers: true
+    # Spoilers are allowed, with this warning as the caption's first line (Bryce, 2026-12-17).
+    spoiler_warning: "\u26A0\uFE0F SPOILER WARNING: Avengers: Doomsday plot details ahead."
     name: "Avengers: Doomsday"
     topic: >
       AVENGERS: DOOMSDAY (Marvel Studios film directed by the Russo brothers, Robert Downey Jr.
