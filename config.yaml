@@ -47,20 +47,35 @@ trends:
   # the analyst ranks this topic FIRST (Marvel only when no strong GTA 6 story), and the fact
   # gates get the checked facts in `facts_file`. After `until` the cards go back to the Marvel
   # beat alone with no code change.
+  #
+  # TOPIC LOCK (Bryce, 2026-12-17: "Concentrate on Avengers: Doomsday topics only for the next
+  # 5 days for Threads posts... the latest and most recent news - not trailers, not articles or
+  # details from 2 day or older"). `only: true` turns the priority into a lock: the card (one
+  # card goes to Facebook, Threads and the Instagram Story) is about this topic or the slot is
+  # skipped; a code check refuses any story whose headline does not name it, whose publish date
+  # is unknown or `max_age_days` or more old, or (no_trailers) that is about a trailer.
+  # The GTA 6 priority of 2026-11-20 to 2026-11-27 used: name Grand Theft Auto VI, queries
+  # GTA 6 / Grand Theft Auto VI / Rockstar Games GTA 6, facts_file data/lore/gta6-facts.json.
   priority:
-    until: "2026-11-27"
-    name: Grand Theft Auto VI
+    until: "2026-12-21"
+    only: true
+    max_age_days: 2
+    no_trailers: true
+    name: "Avengers: Doomsday"
     topic: >
-      GRAND THEFT AUTO VI (GTA 6, Rockstar Games; launched worldwide on 2026-11-19 on PS5 and
-      Xbox Series X|S, so it IS out now): launch news, sales and player-count milestones,
-      patches and updates, GTA Online news, official Rockstar announcements, notable things
-      players are discovering, and credible reports.
+      AVENGERS: DOOMSDAY (Marvel Studios film directed by the Russo brothers, Robert Downey Jr.
+      as Doctor Doom): what is happening with the film right now, such as official
+      announcements, cast and crew interviews and quotes, premiere and press tour news,
+      reviews and reactions, ticket sales and box office numbers, and new official details.
     queries:
-      - GTA 6
-      - Grand Theft Auto VI
-      - Rockstar Games GTA 6
-    keywords: [gta 6, gta vi, gta6, grand theft auto, rockstar games, leonida, vice city]
-    facts_file: data/lore/gta6-facts.json
+      - Avengers Doomsday
+      - '"Avengers: Doomsday"'
+      - Avengers Doomsday box office
+      - Avengers Doomsday cast interview
+      - Avengers Doomsday Russo brothers
+    keywords: ["avengers: doomsday", "avengers doomsday", doomsday]
+    # other things called Doomsday (the DC villain, the comic): never this film
+    exclude: [superman, doomsday clock, dc comics, dc studios, dcu, man of tomorrow, batman]
   # IMAGES: real key art first; when no strong REAL image passes the screener, GENERATE a
   # stunning ON-TOPIC cinematic scene (still relevance-screened). false = real-images-only.
   allow_ai_scene: true

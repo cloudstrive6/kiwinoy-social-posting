@@ -130,10 +130,19 @@ def priority() -> Optional[dict]:
         from zoneinfo import ZoneInfo
         cfg = dict((CONFIG.raw().get("trends", {}) or {}).get("priority") or {})
         until = str(cfg.get("until") or "").strip()
-        if not until or datetime.now(ZoneInfo("Pacific/Auckland")).date() > date.fromisoformat(until):
+        try:
+            end = date.fromisoformat(until) if until else None
+        except Exception:
+            end = None
+            if cfg.get("only"):                    # a LOCK fails closed (review 2026-12-17)
+                print(f"[trends] topic lock has an unreadable `until` ({until!r}); the lock "
+                      "STAYS ON until config trends.priority is fixed.", flush=True)
+                return cfg
+        if end is None or datetime.now(ZoneInfo("Pacific/Auckland")).date() > end:
             return None
         return cfg
-    except Exception:
+    except Exception as e:
+        print(f"[trends] priority beat unreadable ({e!r}); running without it.", flush=True)
         return None
 
 
@@ -158,6 +167,8 @@ def priority_brief() -> str:
              "out now; NOT a ban list: new developments such as sales, player counts, records, "
              "patches, updates and announcements ARE news, but restating these facts is not):"]
     f = str(p.get("facts_file") or "").strip()
+    if not f:
+        return ""                                  # no checked facts: say nothing (2026-12-17)
     if f:
         try:
             import json
@@ -170,8 +181,63 @@ def priority_brief() -> str:
     return "\n".join(lines)
 
 
+_TRAILER_RE = re.compile(r"\b(?:trailers?|teasers?|tv[\s-]+spots?|sneak[\s-]+peeks?)\b", re.I)
+
+
+def topic_lock() -> Optional[dict]:
+    """The priority beat when it is a LOCK (config trends.priority.only: true), else None.
+    Bryce, 2026-12-17: Avengers: Doomsday only for 5 days, latest news only, nothing 2 days
+    old or older, no trailers. A lock REPLACES the beat instead of sitting on top of it."""
+    p = priority()
+    return p if p and p.get("only") else None
+
+
+def lock_max_age(p: Optional[dict] = None) -> float:
+    """Oldest a story may be under the lock, in days (default 2). A bad value means 2."""
+    p = p if p is not None else (topic_lock() or {})
+    try:
+        v = float(p.get("max_age_days", 2))
+        return v if 0 < v <= 30 else 2.0           # also refuses nan and inf
+    except Exception:
+        return 2.0
+
+
+def lock_problem(title: str, age_days, topic: str = "", angle: str = "",
+                 p: Optional[dict] = None) -> str:
+    """Why a story may NOT be posted under the topic lock, or '' when it may (also '' when no
+    lock is on). Code check, so a prompt slip can never post an old or off-topic story:
+    the source headline must name the locked topic, its publish date must be known and
+    under the limit, and (no_trailers) nothing in it may be about a trailer."""
+    p = p if p is not None else topic_lock()
+    if not p:
+        return ""
+    kws = [str(k) for k in (p.get("keywords") or []) if str(k).strip()]
+    if kws:
+        kre = re.compile(r"\b(?:" + "|".join(re.escape(k) for k in kws) + r")\b", re.I)
+        if not kre.search(title or ""):
+            return "source headline does not name the locked topic"
+    bad = [str(k) for k in (p.get("exclude") or []) if str(k).strip()]
+    if bad and re.search(r"\b(?:" + "|".join(re.escape(k) for k in bad) + r")\b", title or "", re.I):
+        return "source headline is about a different Doomsday"
+    lim = lock_max_age(p)
+    if not isinstance(age_days, (int, float)) or age_days != age_days:
+        return "publish date unknown"
+    if age_days >= lim:
+        return f"published {age_days:g} days ago (limit: under {lim:g})"
+    if age_days < -0.25:
+        return "publish date is in the future"
+    if p.get("no_trailers"):
+        for part in (title, topic, angle):
+            if _TRAILER_RE.search(part or ""):
+                return "about a trailer"
+    return ""
+
+
 def page_beat() -> str:
     """One line on what the page covers, for the writer and gate prompts."""
+    lk = topic_lock()
+    if lk:
+        return f"{lk.get('name', 'the locked topic')} news only (until {lk.get('until')})"
     base = "the Marvel Cinematic Universe and Insomniac's Marvel games"
     p = priority()
     return f"{base}, plus (top priority right now) {p.get('name', 'the priority topic')} news" if p else base
@@ -197,7 +263,11 @@ def scout(*, news_per_feed: int = 8, yt_max: int = 15, geo: str = "US") -> list[
     queries = _news_queries()
     _pri = priority()
     _pri_re = priority_re()
-    if _pri:                                    # priority searches first (2026-11-20)
+    _lock = topic_lock()
+    if _lock:                                   # lock: ONLY its searches, last N days (2026-12-17)
+        _days = max(1, int(lock_max_age(_lock) + 0.999))
+        queries = [f"{q} when:{_days}d" for q in (str(x) for x in (_lock.get("queries") or []))]
+    elif _pri:                                  # priority searches first (2026-11-20)
         queries = [str(q) for q in (_pri.get("queries") or [])] + queries
 
     # 1) Marvel entertainment feeds FIRST — DIRECT publisher links = real og:image stills
@@ -220,7 +290,7 @@ def scout(*, news_per_feed: int = 8, yt_max: int = 15, geo: str = "US") -> list[
             url = ("https://news.google.com/rss/search?q=" + quote_plus(q)
                    + "&hl=en-US&gl=US&ceid=US:en")
             r = requests.get(url, headers=_UA, timeout=15)
-            for it in _feed_titles(r.content, 5):
+            for it in _feed_titles(r.content, 40 if _lock else 5):   # lock: the feed is not date-sorted
                 cands.append({"title": it["title"], "source": "gnews",
                               "kind": "news", "link": it.get("link", ""),
                               "pub": it.get("pub", "")})
@@ -228,7 +298,7 @@ def scout(*, news_per_feed: int = 8, yt_max: int = 15, geo: str = "US") -> list[
             continue
 
     # 3) gaming news RSS (covers Insomniac/Marvel game news too; analyst filters to beat)
-    for name, url in _NEWS_FEEDS.items():
+    for name, url in ({} if _lock else _NEWS_FEEDS).items():   # lock: gaming feeds are off-topic
         try:
             r = requests.get(url, headers=_UA, timeout=15)
             for it in _feed_titles(r.content, news_per_feed):
@@ -267,12 +337,24 @@ def scout(*, news_per_feed: int = 8, yt_max: int = 15, geo: str = "US") -> list[
     except Exception:
         max_age = 7.0
     fresh: list[dict] = []
+    _locked_out: dict = {}
     for c in cands:
         age = _age_days(c.get("pub", ""))
-        c["age_days"] = None if age is None else round(age, 1)
-        if age is not None and age > max_age:
+        c["age_days"] = None if age is None else round(age, 2 if _lock else 1)
+        if _lock:                                             # lock: strict, undated is refused too
+            why = lock_problem(c.get("title", ""), age, p=_lock)
+            if why:
+                key = why.split(" (")[0].split(" ago")[0]
+                key = "too old" if key.startswith("published") else key
+                _locked_out[key] = _locked_out.get(key, 0) + 1
+                continue
+        elif age is not None and age > max_age:
             continue                                          # too old to post as news
         fresh.append(c)
+    if _lock:
+        print(f"[trends] topic lock {_lock.get('name')!r} until {_lock.get('until')}: "
+              f"{len(fresh)} of {len(cands)} candidates kept; refused: {_locked_out or 'none'}.",
+              flush=True)
 
     # de-dup near-identical titles (keep the FRESHEST when the same story repeats)
     fresh.sort(key=lambda c: (c.get("age_days") is None, c.get("age_days") or 0.0))
@@ -342,7 +424,24 @@ def analyze(candidates: list[dict], *, games: Optional[list[str]] = None,
              f"on the topic is postable:\n{history}") if history else ""
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     pri = priority()
-    if pri:
+    lock = topic_lock()
+    lock_rule = ""
+    if lock:
+        lim = lock_max_age(lock)
+        hrs = int(round(lim * 24))
+        focus = (f"UNTIL {lock.get('until')} THIS PAGE POSTS ONLY ABOUT {lock.get('name')}: "
+                 f"{' '.join(str(lock.get('topic', '')).split())} Every pick must be about it. "
+                 "Any other Marvel, MCU or gaming story is OFF-BEAT for now, however strong.")
+        lock_rule = (
+            f"- TOPIC LOCK (overrides every softer rule above): only the LATEST {lock.get('name')} "
+            f"news. The article must be under {lim:g} days old AND the thing it reports must "
+            f"itself have happened or been revealed in the last {hrs} hours. A fresh article "
+            f"about something from {lim:g} or more days ago is OLD: skip it. Order picks "
+            "newest development first."
+            + (" NO TRAILERS: never pick a trailer, teaser or TV spot story, a trailer "
+               "breakdown, or 'what fans spotted in the trailer'." if lock.get("no_trailers") else "")
+            + " If nothing qualifies, return an empty list; never fill the list.\n")
+    elif pri:
         focus = (f"{focus} ALSO ON-BEAT, AND TOP PRIORITY until {pri.get('until')}: "
                  f"{' '.join(str(pri.get('topic', '')).split())} Rank every strong, genuinely new "
                  f"{pri.get('name')} story ABOVE every Marvel story; use Marvel picks only to fill "
@@ -378,7 +477,8 @@ def analyze(candidates: list[dict], *, games: Optional[list[str]] = None,
         "releases/DLC/updates, sales milestones, and building hype over old news.\n"
         "- POSTABILITY: can we make an ACCURATE, engaging, non-controversial FB post + image "
         "about it? Skip pure politics, tragedies, adult, leaks/legally risky, or rumors you "
-        "can't state accurately.\n\n"
+        "can't state accurately.\n"
+        f"{lock_rule}\n"
         f"CANDIDATES:\n{listing}{excl}{known}\n\n"
         'Return ONLY JSON: {"picks":[{"topic":"short clear topic","why_rising":"1 line",'
         '"stage":"rising|peaking|declining","relevance":1-10,"angle":"the specific post '
@@ -388,10 +488,42 @@ def analyze(candidates: list[dict], *, games: Optional[list[str]] = None,
     try:
         d = extract_json(_text(prompt, timeout=300))   # 300: the GTA 6 facts made the prompt longer (2026-11-20)
         picks = d.get("picks", []) if isinstance(d, dict) else []
-        return [p for p in picks if isinstance(p, dict) and p.get("topic")][:top_n]
+        picks = [p for p in picks if isinstance(p, dict) and p.get("topic")]
+        if lock:                                   # code check on every pick (2026-12-17)
+            kept = []
+            for p in picks:
+                try:
+                    si = int(p.get("source_index", 0))
+                except Exception:
+                    si = 0
+                if not 1 <= si <= min(len(candidates), 80):
+                    why = "no source article"
+                else:
+                    c = candidates[si - 1]
+                    why = lock_problem(c.get("title", ""), c.get("age_days"),
+                                       str(p.get("topic", "")), str(p.get("angle", "")), p=lock)
+                if why:
+                    print(f"[trends] topic lock refused pick {p.get('topic')!r}: {why}.", flush=True)
+                else:
+                    kept.append(p)
+            picks = kept
+        return picks[:top_n]
     except Exception as e:
         print(f"[trends] analyst failed ({e!r}).", flush=True)
         return []
+
+
+def _lock_gate_line() -> str:
+    """Extra rule for the novelty gate while a topic lock is on."""
+    lk = topic_lock()
+    if not lk:
+        return ""
+    hrs = int(round(lock_max_age(lk) * 24))
+    return (f"STRICTER RULE until {lk.get('until')}: answer new=false unless this is about "
+            f"{lk.get('name')} AND the development itself happened or was revealed in the last "
+            f"{hrs} hours"
+            + (", and answer new=false for any trailer, teaser or TV spot story"
+               if lk.get("no_trailers") else "") + ".\n")
 
 
 def novelty_check(topic: str, angle: str = "", history: str = "", posted_log: str = "") -> dict:
@@ -422,6 +554,7 @@ def novelty_check(topic: str, angle: str = "", history: str = "", posted_log: st
         "milestone. Your training data may be older than TODAY: trust the facts list over "
         "your own memory about what has or has not released. When "
         "genuinely unsure and it smells like an old, oft-repeated fact, treat it as OLD.\n"
+        + _lock_gate_line() +
         'Return ONLY JSON: {"new": true|false, "known_since": "YYYY-MM or date or empty", '
         '"reason": "one short line"}.')
     try:
