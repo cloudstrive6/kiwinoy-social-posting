@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/marvel-s-new-spider-man-incursions-one-shot-ends-with-a-twist-that-cou.jpg"
 date: 2026-12-16
 author: "BOSS KG"
-featured: false
+featured: true
 draft: false
 sourceName: "ComicBook"
 sourceUrl: "https://comicbook.com/comics/news/marvels-new-incursions-series-hints-that-some-earths-survived-thanks-to-2-fan-favorite-universes/"
