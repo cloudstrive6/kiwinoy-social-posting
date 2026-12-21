@@ -657,6 +657,22 @@ reels:
       "GTA 6 (2026-11-23 05-04-53) p04.mp4": [[0, 6], [203, 219]]   # same joke; swingers bar ad
       "GTA 6 (2026-11-23 05-04-53) p06.mp4": [[0, 8]]       # crude sexual line from Dunk
       "GTA 6 (2026-11-23 05-04-53) p10.mp4": [[210, 250]]   # Lucia in underwear in the wardrobe, crude TV line (checked)
+      # 2026-12-21 footage map of the 2026-12-20 session (ADULT check, about 3 s margins; H 23-21-17 is the strip club mission):
+      "GTA 6 (2026-12-20 14-57-49) p01.mp4": [[201, 211]]
+      "GTA 6 (2026-12-20 14-57-49) p05.mp4": [[30, 41]]
+      "GTA 6 (2026-12-20 14-57-49) p08.mp4": [[0, 64]]
+      "GTA 6 (2026-12-20 16-35-30) p02.mp4": [[249, 259]]
+      "GTA 6 (2026-12-20 16-35-30) p10.mp4": [[248, 259]]
+      "GTA 6 (2026-12-20 17-26-58) p11.mp4": [[131, 160]]
+      "GTA 6 (2026-12-20 21-04-23) p01.mp4": [[81, 134]]
+      "GTA 6 (2026-12-20 21-04-23) p04.mp4": [[285, 301]]
+      "GTA 6 (2026-12-20 21-04-23) p05.mp4": [[37, 52]]
+      "GTA 6 (2026-12-20 23-21-17) p11.mp4": [[17, 131], [155, 301]]
+      "GTA 6 (2026-12-20 23-21-17) p12.mp4": [[0, 270]]
+      "GTA 6 (2026-12-20 23-21-17) p13.mp4": [[0, 168]]
+      "GTA 6 (2026-12-20 23-21-17) p14.mp4": [[61, 89]]
+      "GTA 6 (2026-12-20 23-21-17) p15.mp4": [[286, 301]]
+      "GTA 6 (2026-12-20 23-21-17) p18.mp4": [[272, 280]]
     enabled: true
     dir: reels/assets/footage
     # GAMES-ONLY: exclude esports titles from the footage reels (they moved to the
