@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/avengers-doomsday-tribute-video-honors-patrick-stewart-s-final-onscree.jpg"
 date: 2026-12-15
 author: "BOSS KG"
-featured: false
+featured: true
 draft: false
 sourceName: "ComicBook"
 sourceUrl: "https://comicbook.com/movies/news/marvels-emotional-patrick-stewart-tribute-revealed-at-avengers-doomsday-premiere-watch/"
