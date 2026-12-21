@@ -1,19 +1,19 @@
 {
   "youtube": {
-    "count": 584,
-    "display": "584"
+    "count": 585,
+    "display": "585"
   },
   "tiktok": {
-    "count": 18900,
-    "display": "18.9K"
+    "count": 18800,
+    "display": "18.8K"
   },
   "instagram": {
-    "count": 1283,
+    "count": 1278,
     "display": "1.3K"
   },
-  "updated": "2026-12-20",
+  "updated": "2026-12-21",
   "facebook": {
-    "count": 5082,
+    "count": 5077,
     "display": "5.1K"
   },
   "kick": {
@@ -25,7 +25,7 @@
     "display": "50"
   },
   "threads": {
-    "count": 33,
-    "display": "33"
+    "count": 32,
+    "display": "32"
   }
 }
