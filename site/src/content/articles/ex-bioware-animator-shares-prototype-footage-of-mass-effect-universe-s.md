@@ -8,7 +8,7 @@ game: "mass-effect"
 cover: "/covers/ex-bioware-animator-shares-prototype-footage-of-mass-effect-universe-s.jpg"
 date: 2026-12-21
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "PCGamer"
 sourceUrl: "https://www.pcgamer.com/games/mass-effect/mass-effect-universe-prototype-footage-shows-off-a-planned-biotic-ability-and-a-more-cinematic-camera/"
 telegramMessageId: 2302
