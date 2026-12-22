@@ -8,7 +8,7 @@ game: "logitech-superstrike"
 cover: "/covers/logitech-g-pro-x3-superstrike-review-speedy-analog-clicks-but-a-steep-.jpg"
 date: 2026-12-21
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "PCGamer"
 sourceUrl: "https://www.pcgamer.com/hardware/gaming-mice/logitech-g-pro-x3-superstrike-review/"
 telegramMessageId: 2303
