@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/deadpool-crashes-days-of-future-past-as-gerry-duggan-returns-for-april.jpg"
 date: 2026-12-22
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "ComicBook"
 sourceUrl: "https://comicbook.com/comics/news/deadpool-is-crashing-one-of-the-x-mens-most-iconic-stories-in-a-new-marvel-one-shot/"
 telegramMessageId: 2315
