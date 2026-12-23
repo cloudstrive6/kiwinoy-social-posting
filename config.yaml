@@ -924,7 +924,7 @@ reels:
   # Facebook (facebook: false stops that). "Do only Spider-Man 2 and Spider-Man 1 games for now".
   analysis_reels:
     games: [gta6, spider-man2, spider-man1]   # gta6 first (2026-11-19); the games lock leaves only gta6 packs
-    facebook: false   # OFF 2026-12-23: Facebook gets classic, triptych and fill only (Bryce)
+    facebook: true    # analysis reels go to Facebook too when ready (Bryce, 2026-12-23)
   # YOUTUBE ANALYSIS SHORTS AT THEIR SLOT (Bryce, 2026-11-16: "only upload them as they hit their
   # timeslot and not upload > schedule them", so other games fit in without waiting for a whole
   # series). tools/analysis_release.py, fired by .github/workflows/analysis-shorts-release.yml after
@@ -1030,7 +1030,7 @@ reels:
     # for that slot rather than skipping the post (user's call).
     platform_layouts:
       youtube:   [classic]                     # YouTube Shorts: CLASSIC only from 2026-12-23 (Bryce); was [lore]
-      facebook:  [classic, triptych, fill]     # FB: classic, triptych and full vertical ONLY, every game (Bryce, 2026-12-23: "Moving forward, post only classic reels, triptych, and full vertical on Facebook for all games"); was [lore]. FB reuses the feed's own render.
+      facebook:  [classic, triptych, fill, analysis]   # analysis added 2026-12-23 (Bryce: "the analysis reel also goes to FB when it's ready"), on the feed's analysis slot. FB: classic, triptych and full vertical ONLY, every game (Bryce, 2026-12-23: "Moving forward, post only classic reels, triptych, and full vertical on Facebook for all games"); was [lore]. FB reuses the feed's own render.
       # LORE is YouTube + Facebook ONLY (user, 2026-10-12). It used to sit in these two
       # lists as well, which is how a TLOU2 lore short kept landing on TikTok.
       instagram: [classic, fill, triptych]
