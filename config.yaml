@@ -958,7 +958,7 @@ reels:
     # it's not all from the same 1 long form video"): when a YouTube fact-card slot refuses every card, it
     # posts ONE random unused voiceover Short from any pack the games lock allows (orchestrator
     # _youtube_gap_fill). Packs opt out with "youtube_gap_fill": false in their shorts.json. false here stops it.
-    gap_fill: true
+    gap_fill: false                 # OFF 2026-12-23: YouTube is classic only (Bryce), so a slot never posts a voiceover Short instead
     # Only packs voiced by the current narrator (Bryce, 2026-11-25: GTA 6 only for now, other games once they use
     # this voice). A pack names its narrator in shorts.json ("narrator"); guide-c = BOSS KG Guide C, on
     # ElevenLabs or its VoxCPM2 clone.
@@ -1028,7 +1028,7 @@ reels:
     # When a game has no unused cutscene clip, the track falls back to its previous layout
     # for that slot rather than skipping the post (user's call).
     platform_layouts:
-      youtube:   [lore]                        # YouTube Shorts: lore only
+      youtube:   [classic]                     # YouTube Shorts: CLASSIC only from 2026-12-23 (Bryce); was [lore]
       facebook:  [lore]                        # FB: lore only (triptych retired 2026-10-06)
       # LORE is YouTube + Facebook ONLY (user, 2026-10-12). It used to sit in these two
       # lists as well, which is how a TLOU2 lore short kept landing on TikTok.
@@ -1051,15 +1051,15 @@ reels:
       # else the next ready analysis Short (agents/analysis_feed.py): cut from a KG analysis
       # long-form, on B2 and already live on YouTube. None ready -> the slot uses the next format.
       youtube:
-        games:   [gta6]                          # lore only, GTA 6 only (2026-11-19, Bryce); was [spider-man2]
-        formats: [lore]
+        games:   [gta6]                          # GTA 6 only (2026-11-19, Bryce); was [spider-man2]
+        formats: [classic]                       # CLASSIC only (Bryce, 2026-12-23: "For the GTA 6 shorts on YouTube, moving forward, create only using the classic format"); was [lore] (fact cards)
     # LORE-STRICT platforms (user, 2026-11-12): a lore slot here NEVER falls back to
     # classic/triptych/fill. When a card fails the fact-check it moves on to other footage:
     # this game's cutscenes, this game's gameplay footage, other games' cutscenes, then other
     # games' footage ("we have lots of footages"). Only after lore.strict_tries refused moments
     # is the slot skipped, and the backup trigger makes it up. Before this, refused cards sent
     # a 157s triptych to YouTube (2026-11-11).
-    lore_strict_platforms: [youtube]
+    lore_strict_platforms: []          # was [youtube]; YouTube is classic only from 2026-12-23
     lore:
       strict_tries: 5     # refused moments before giving up (Bryce 2026-12-15: 5; every passing card in the last 10 runs passed by try 4, runs that reached 9 to 20 tries never passed; the slot still goes to the backup trigger as before)
       try_minutes: 85     # time budget for those tries; the reels and Shorts-release jobs allow 120 minutes
