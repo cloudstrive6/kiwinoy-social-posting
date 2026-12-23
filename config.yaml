@@ -924,7 +924,7 @@ reels:
   # Facebook (facebook: false stops that). "Do only Spider-Man 2 and Spider-Man 1 games for now".
   analysis_reels:
     games: [gta6, spider-man2, spider-man1]   # gta6 first (2026-11-19); the games lock leaves only gta6 packs
-    facebook: true
+    facebook: false   # OFF 2026-12-23: Facebook gets classic, triptych and fill only (Bryce)
   # YOUTUBE ANALYSIS SHORTS AT THEIR SLOT (Bryce, 2026-11-16: "only upload them as they hit their
   # timeslot and not upload > schedule them", so other games fit in without waiting for a whole
   # series). tools/analysis_release.py, fired by .github/workflows/analysis-shorts-release.yml after
@@ -980,8 +980,9 @@ reels:
     timezone: Pacific/Auckland
   gameplay:
     enabled: true
-    facebook_paused: false  # RESUMED 2026-11-19 (Bryce: "yes start publishing immediately"): Facebook gets a
-                            # GTA 6 FACT CARD (layout key 'lore') on each feed slot, 3 a day (0/8/16 UTC).
+    facebook_paused: false  # RESUMED 2026-11-19 (Bryce: "yes start publishing immediately"): Facebook posts on
+                            # each feed slot, 3 a day (0/8/16 UTC). Since 2026-12-23 it takes the feed's own
+                            # classic, triptych or fill reel (platform_layouts.facebook), no fact cards.
                             # Paused 2026-11-14 to 2026-11-19. true = Facebook posts only the voiceover
                             # Shorts (tools/analysis_shorts.py --facebook).
     # FULL-RECORDING FALLBACK (Bryce, 2026-11-20): when a platform has used every clip in
@@ -1029,7 +1030,7 @@ reels:
     # for that slot rather than skipping the post (user's call).
     platform_layouts:
       youtube:   [classic]                     # YouTube Shorts: CLASSIC only from 2026-12-23 (Bryce); was [lore]
-      facebook:  [lore]                        # FB: lore only (triptych retired 2026-10-06)
+      facebook:  [classic, triptych, fill]     # FB: classic, triptych and full vertical ONLY, every game (Bryce, 2026-12-23: "Moving forward, post only classic reels, triptych, and full vertical on Facebook for all games"); was [lore]. FB reuses the feed's own render.
       # LORE is YouTube + Facebook ONLY (user, 2026-10-12). It used to sit in these two
       # lists as well, which is how a TLOU2 lore short kept landing on TikTok.
       instagram: [classic, fill, triptych]

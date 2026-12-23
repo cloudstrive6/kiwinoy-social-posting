@@ -769,6 +769,12 @@ def run_gameplay_reel(
             _item = analysis_feed.next_short(_ap, platforms=(["facebook"] if _with_fb else None))
         except Exception as e:
             log(f"ANALYSIS: could not read the Shorts queue ({e!r})")
+        _fbl = [str(x) for x in ((gcfg.get("platform_layouts") or {}).get("facebook") or [])]
+        if _item and "facebook" in pick_platforms and "analysis" not in _fbl:
+            # Facebook takes only its own formats (Bryce, 2026-12-23): no analysis reel there.
+            # Only when an analysis reel will post; with none ready the slot falls through to
+            # the next format below and Facebook takes that one as usual.
+            pick_platforms = [t for t in pick_platforms if t != "facebook"]
         if _item and _item.get("dedicated") and _with_fb and "facebook" not in pick_platforms:
             pick_platforms = list(pick_platforms) + ["facebook"]
         if _item:
@@ -1469,12 +1475,18 @@ def run_gameplay_reel(
                 fb_art = _game_art(brief.get("game"))
                 fb_src = reel_path
                 fb_caption = caption
+                # Since 2026-12-23 Facebook takes classic, triptych and fill only (Bryce), and the
+                # first branch below reuses the shared render. The older note follows:
                 # FACEBOOK IS LORE-ONLY (per user 2026-10-06; the triptych is retired here).
                 # When the shared render is already FB's format, reuse it; otherwise FB builds
                 # its OWN lore short from a fresh CUTSCENE clip. No cutscene left -> shared.
                 fb_layouts = [str(x) for x in ((gcfg.get("platform_layouts") or {}).get(
                     "facebook") or ["lore"])]
-                if layout not in fb_layouts and "lore" in fb_layouts:
+                if layout in fb_layouts and layout != "lore":
+                    # The feed's own format is one Facebook takes (Bryce, 2026-12-23: classic,
+                    # triptych and full vertical only): post the SAME render, no fact card.
+                    log(f"FB: {layout} is a Facebook format, reusing the shared render.")
+                elif layout not in fb_layouts and "lore" in fb_layouts:
                     _lc = gcfg.get("lore", {}) or {}
                     from tools.lore_short import lore_seconds as _lore_seconds_fb
                     _d = _lore_seconds_fb(_lc)
@@ -1581,7 +1593,7 @@ def run_gameplay_reel(
                     reel_ffmpeg.trim_seconds(reel_path, src, fb_dur)
                 fb_bytes = reel_ffmpeg.reencode_facebook(src, run_dir / "reel_fb.mp4", fps=fps)
                 fb_story_bytes = fb_bytes
-                log("Publishing Facebook (lore-only, FB-spec 60fps)...")
+                log(f"Publishing Facebook ({layout if fb_src == reel_path else 'own render'}, FB-spec 60fps)...")
                 # REELS placement regardless of length — FB Reels have no cap since June 2025
                 # (publish_video fail-opens to a feed video if the placement is ever rejected).
                 result["facebook_result"] = publisher.run_reel(
@@ -1590,7 +1602,7 @@ def run_gameplay_reel(
                     _record_post(["facebook"], result["facebook_result"],
                                  clip=(fb_own_clip or clip_id), hook_=fb_story_hook, cap_=fb_caption)
             except Exception as e:
-                log(f"FB lore/re-encode failed ({e!r}) — posting FB with the shared render.")
+                log(f"FB build/re-encode failed ({e!r}) — posting FB with the shared render.")
                 rest_targets = main_targets
 
         api_result = None
