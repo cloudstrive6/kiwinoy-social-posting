@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/russo-brothers-address-avengers-doomsday-extended-cut-demand-this-is-o.jpg"
 date: 2026-12-23
 author: "BOSS KG"
-featured: true
+featured: false
 draft: false
 sourceName: "ComicBook"
 sourceUrl: "https://comicbook.com/movies/news/avengers-doomsday-directors-break-silence-on-calls-for-an-extended-cut-of-the-movie/"
