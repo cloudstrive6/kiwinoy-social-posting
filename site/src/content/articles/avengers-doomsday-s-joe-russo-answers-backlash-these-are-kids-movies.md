@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/avengers-doomsday-s-joe-russo-answers-backlash-these-are-kids-movies.jpg"
 date: 2026-12-24
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "TheDirect"
 sourceUrl: "https://thedirect.com/article/avengers-doomsday-directors-negative-reviews-kids-movies"
 telegramMessageId: 2356
