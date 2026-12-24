@@ -8,7 +8,7 @@ game: "zelda"
 cover: "/covers/the-legend-of-zelda-movie-gets-proper-trailer-new-cast-reveals-and-a-t.jpg"
 date: 2026-12-22
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "Eurogamer"
 sourceUrl: "https://www.eurogamer.net/legend-of-zelda-movie-trailer-nintendo-direct-sam-neill"
 telegramMessageId: 2317
