@@ -8,7 +8,7 @@ game: "pc-hardware"
 cover: "/covers/gamesir-nova-lite-2-named-best-pc-controller-in-pc-gamer-hardware-awar.jpg"
 date: 2026-12-25
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "PCGamer"
 sourceUrl: "https://www.pcgamer.com/hardware/controllers/pc-gamer-hardware-awards-the-best-pc-controller-of-2026-is-the-gamesir-nova-lite-2/"
 telegramMessageId: 2372
