@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/avengers-doomsday-storyboards-reveal-a-cut-sam-wilson-and-bucky-barnes.jpg"
 date: 2026-12-24
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "ComicBook"
 sourceUrl: "https://comicbook.com/movies/news/doomsday-storyboards-reveal-cut-fight-scene-replaced-by-controversial-black-cloud-we-were-robbed/"
 telegramMessageId: 2361
