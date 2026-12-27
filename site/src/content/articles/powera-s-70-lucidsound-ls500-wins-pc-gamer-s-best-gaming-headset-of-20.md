@@ -8,7 +8,7 @@ game: "hardware"
 cover: "/covers/powera-s-70-lucidsound-ls500-wins-pc-gamer-s-best-gaming-headset-of-20.jpg"
 date: 2026-12-27
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "PCGamer"
 sourceUrl: "https://www.pcgamer.com/hardware/gaming-headsets/pc-gamer-hardware-awards-the-best-gaming-headset-of-2026-is-the-powera-lucidsound-ls500/"
 telegramMessageId: 2402
