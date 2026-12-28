@@ -8,7 +8,7 @@ game: "pc-hardware"
 cover: "/covers/wooting-60he-v2-named-best-gaming-keyboard-of-2026-by-pc-gamer.jpg"
 date: 2026-12-27
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "PCGamer"
 sourceUrl: "https://www.pcgamer.com/hardware/gaming-keyboards/pc-gamer-hardware-awards-the-best-gaming-keyboard-of-2026-is-the-wooting-60he-v2/"
 telegramMessageId: 2403
