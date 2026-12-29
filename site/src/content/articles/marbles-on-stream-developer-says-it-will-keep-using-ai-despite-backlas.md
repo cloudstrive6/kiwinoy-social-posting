@@ -7,7 +7,7 @@ tags: ["Marbles on Stream", "Generative AI", "Steam", "Twitch", "Pixel by Pixel 
 game: "marbles-on-stream"
 date: 2026-12-29
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "Eurogamer"
 sourceUrl: "https://www.eurogamer.net/marbles-on-stream-ai-backlash-ceo-responds"
 telegramMessageId: 2432
