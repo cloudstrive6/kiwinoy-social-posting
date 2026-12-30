@@ -8,7 +8,7 @@ game: "mcu"
 cover: "/covers/marvel-shows-first-official-look-at-robert-downey-jr-s-god-emperor-doo.jpg"
 date: 2026-12-30
 author: "BOSS KG"
-draft: true
+draft: false
 sourceName: "TheDirect"
 sourceUrl: "https://thedirect.com/article/marvel-studios-mcu-god-emperor-doom-era-photo"
 telegramMessageId: 2443
