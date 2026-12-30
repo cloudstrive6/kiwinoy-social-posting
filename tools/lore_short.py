@@ -34,6 +34,7 @@ sys.path.insert(0, str(ROOT))
 from agents.content import (_observe_clip, _scan_subtitles, _strip_md, _text,  # noqa: E402
                             observe_frame_count, sanitize, unsafe_terms)
 from core import b2_store, ffmpeg, frames  # noqa: E402
+from core import video_selection
 from core.config import CONFIG  # noqa: E402
 from core.openai_client import extract_json  # noqa: E402
 
@@ -488,7 +489,7 @@ def _write_card(observation: str, subtitles: str, game: str, gname: str, avoid: 
     """The card: a short EYEBROW line + the long body text, grounded in this clip."""
     from core import lore
     bible = lore.lore_for(game) or ""
-    prompt = (
+    prompt = video_selection.CARD + (
         f"You write 'did you notice' cards for {gname} gameplay shorts.\n\n"
         f"WHAT IS ON SCREEN:\n{observation}\n\n"
         + (f"{subtitles}\n\n" if subtitles else "")
@@ -929,7 +930,7 @@ def _write_caption(card: dict, gname: str, avoid: str = "") -> dict:
     """A SHORT caption that ELABORATES on the card — never a copy of it (user, 2026-10-08).
     Their own sample for a Harry/Norman card: 'The father who would do everything to save his
     son, even if it endangers everyone, including his own son.'"""
-    prompt = (
+    prompt = video_selection.CARD + (
         f"This {gname} short carries an on-screen card:\n\n{card.get('body', '')}\n\n"
         "Write the POST CAPTION for it. The caption does NOT repeat the card — the viewer is "
         "already reading that. It names the THEME underneath the moment in the writer's own "

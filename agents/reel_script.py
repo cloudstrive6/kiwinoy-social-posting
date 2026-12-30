@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from core import writer as ai
+from core import video_selection
 from core.config import CONFIG
 from core.style import HUMAN_VOICE, TAGLISH_VOICE, sanitize
 
@@ -48,7 +49,7 @@ def run(
         "cleanly (replays boost reach)."
     )
 
-    prompt = f"""Write the on-screen text beats for ONE {brief['category']} reel about:
+    prompt = video_selection.SCRIPT + f"""Write the on-screen text beats for ONE {brief['category']} reel about:
 
 TOPIC: {brief.get('title')}
 SUBJECT: {brief.get('subject')}
@@ -120,7 +121,7 @@ def run_commentary(
     points = "\n".join(f"- {p}" for p in brief.get("key_facts", []))
     fmt = brief.get("format", "")
 
-    prompt = f"""Write the SPOKEN voiceover script for ONE commentary reel about:
+    prompt = video_selection.SCRIPT + f"""Write the SPOKEN voiceover script for ONE commentary reel about:
 
 TITLE: {brief.get('title')}
 GAME: {brief.get('subject')}

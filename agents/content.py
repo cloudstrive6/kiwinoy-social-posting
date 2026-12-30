@@ -22,6 +22,7 @@ from typing import Any
 
 from core import franchise
 from core import writer as ai
+from core import video_selection
 from core.config import CONFIG
 from core.openai_client import extract_json
 from core.style import DATETIME_RULE, HUMAN_VOICE, TAGLISH_VOICE, sanitize
@@ -161,7 +162,7 @@ def run_short(brief: dict[str, Any], taglish: bool = False) -> str:
     #spiderman"): a tiny moment caption, not a story. Hashtags are super-relevant
     and capped at 3.
     """
-    prompt = f"""Write ONE very short caption for a gameplay reel/video about:
+    prompt = video_selection.FOOTAGE + f"""Write ONE very short caption for a gameplay reel/video about:
 
 TOPIC: {brief.get('title')}
 SUBJECT: {brief.get('subject')}
@@ -277,7 +278,7 @@ def generic_game_caption(game: str, max_tags: int = 5, recent: list | None = Non
     angles = random.sample(_GENERIC_ANGLES, k=3)
     body, why = "", ""
     for attempt in range(3):
-        prompt = f"""Write a short, generic caption for a gameplay reel of the game
+        prompt = video_selection.GENERIC + f"""Write a short, generic caption for a gameplay reel of the game
 "{gname}". It is NOT about a specific moment and the clip was NOT reviewed — so it must
 celebrate the FEEL only and NEVER claim anything specific that happens on screen.
 
@@ -407,7 +408,7 @@ def _relatable_caption(observation: str, angle: str, avoid: str = "") -> str:
     `avoid` feeds back a critic's rejection reason for a corrected second attempt."""
     fix = (f"\nA PREVIOUS attempt was REJECTED because: {avoid}\nWrite a new line that "
            "fixes that.\n" if avoid else "")
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         "You write captions for full-screen vertical gameplay reels. This is NOT an ad — "
         "we do NOT promote the game. We post gameplay so the audience LIKES it, RELATES to "
         "it, feels something, and SHARES it because it mirrors their own life or mood.\n\n"
@@ -556,7 +557,7 @@ def _descriptive_caption(observation: str, gname: str, avoid: str = "") -> str:
     """Write the descriptive/hype FILL body (punchy title + vibe lines + game name)
     GROUNDED in the observer's read of THIS clip, so the hype matches what's actually
     on screen (no inventing 'swinging' on a ground-fight clip)."""
-    prompt = f"""Write a short, punchy HYPE caption for a gameplay reel of "{gname}", GROUNDED in
+    prompt = video_selection.FOOTAGE + f"""Write a short, punchy HYPE caption for a gameplay reel of "{gname}", GROUNDED in
 what ACTUALLY happens in THIS clip. Every action, move, and place you mention MUST come from the
 observation below — never from your prior knowledge of the game.
 
@@ -965,7 +966,7 @@ def _caption_with_lore(observation: str, game: str, gname: str, taglish: bool) -
         f"GAME STORY / CHARACTERS / PLACES (use this to identify the scene "
         f"correctly):\n{brief}\n\n" if brief else ""
     )
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"You are writing a caption for a {gname} gameplay clip.\n\n"
         f"WHAT'S ON SCREEN (an observer's factual description):\n{observation}\n\n"
         f"{lore_block}"
@@ -1011,7 +1012,7 @@ def _hook_and_caption(observation: str, game: str, gname: str, taglish: bool,
            "in a DIFFERENT character name unless a subtitle speaker label or unmistakable "
            "visual shows that exact character. A nickname in the dialogue ('Red', 'Kid', "
            "'Bub') is NOT an identification.\n\n" if avoid else "")
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"You are writing text for a {gname} gameplay reel. You are a MASTER of "
         "short-video viewer psychology and retention — your job is to stop the "
         "scroll in the first second.\n\n"
@@ -1188,7 +1189,7 @@ def _plain_action_hook(observation: str, gname: str = "", avoid: str = "",
     dlg = (f"WHAT IS SAID IN THE CLIP (transcript + subtitle speaker labels — a name before "
            f"':' is PROOF that character is in it and said that line):\n{dialogue.strip()}\n\n"
            if dialogue.strip() else "")
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"{dlg}An observer's factual read of a {gname or 'gameplay'} clip:\n{observation}\n\n"
         "Write ONE short on-screen hook, 4 to 8 words, that makes a scroller stop.\n"
         "BUILD IT FROM, IN THIS ORDER OF PREFERENCE:\n"
@@ -1563,7 +1564,7 @@ def _hookify_observation(observation: str, gname: str = "", avoid: str = "",
     same accuracy critics on it as on every other hook. '' on error."""
     dlg = (f"WHAT IS SAID IN THE CLIP (the strongest evidence of what the moment is about):\n"
            f"{dialogue.strip()}\n\n" if dialogue.strip() else "")
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"{dlg}A factual description of a {gname or 'gameplay'} clip:\n{observation}\n\n"
         "Rewrite the single most interesting thing in it as an ON-SCREEN HOOK for the video.\n"
         "- 4 to 9 words, present tense\n"
@@ -1647,7 +1648,7 @@ def _plain_caption(observation: str, gname: str, hook: str, dialogue: str = "") 
     verbatim, so the post's hook and caption read identically (per user 2026-10-06). Same
     safe evidence, but a clip-title line that says something the hook doesn't. '' on error."""
     dlg = (f"WHAT IS SAID IN THE CLIP:\n{dialogue.strip()}\n\n" if dialogue.strip() else "")
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"{dlg}An observer's factual read of a {gname or 'gameplay'} clip:\n{observation}\n\n"
         f'The on-screen hook already says: "{hook}"\n\n'
         "Write the POST CAPTION: ONE short line, 3 to 8 words, Title Case. It is a LABEL for "
@@ -1675,7 +1676,7 @@ def _angle_caption(observation: str, gname: str, hook: str, dialogue: str = "",
     getting rejected for asserting something the footage doesn't show. It adds no new facts:
     it reacts, frames the stakes, or asks the viewer something. '' on error."""
     dlg = (f"WHAT IS SAID IN THE CLIP:\n{dialogue.strip()}\n\n" if dialogue.strip() else "")
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"{dlg}An observer's factual read of a {gname or 'gameplay'} clip:\n{observation}\n\n"
         f'The on-screen hook already says: "{hook}"\n\n'
         "Write the POST CAPTION. It must say something ELSE about this moment than the hook "
@@ -1762,7 +1763,7 @@ def _hook_candidates(observation: str, game: str, gname: str, dialogue: str = ""
     from core import lore
     brief = lore.lore_for(game)
     rejected = _avoid_from_trace(limit=8)
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"Write {n} DIFFERENT on-screen hooks for a {gname} gameplay reel. Each is burned on "
         "the video's top bar and must make a scroller stop.\n\n"
         f"WHAT IS ON SCREEN (an observer's factual read):\n{observation}\n\n"
@@ -2368,7 +2369,7 @@ def youtube_longform_meta(game: str = "", gname: str = "") -> dict:
     PUNCHY thumbnail words, an SEO description, and search tags. Falls back to safe
     values if the model is unavailable."""
     gname = gname or "this game"
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"You are writing YouTube metadata for a FULL-GAME long-form video of "
         f"{gname} (a complete playthrough, 4K 60fps HDR). Return ONLY this JSON:\n"
         '{"title": "...", "thumbnail": "...", "description": "...", "tags": ["..."]}\n'

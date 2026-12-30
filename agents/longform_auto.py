@@ -34,6 +34,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from core import video_selection
 from core.config import CONFIG, ROOT
 
 LEDGER_ASSET = "_longform_ledger.json"      # {b2_key: {status, title, publish_at, video_id, ...}}
@@ -463,7 +464,7 @@ def write_meta(it: dict, part_no: Optional[int], observation: str, dialogue: str
         "never a fake one. NAME the characters involved rather than hinting at them ('his "
         "old partner'), so it reads clearly to someone who doesn't know the game. No emojis, "
         "no ALL-CAPS, no 'Epic'/'Insane'/'You Won't Believe'. Do NOT include the game name.\n")
-    prompt = (
+    prompt = video_selection.FOOTAGE + (
         f"You write YouTube metadata for a no-commentary 4K 60FPS {gname} gameplay video "
         f"({'a walkthrough PART' if is_part else 'a standalone gameplay SEGMENT'}).\n\n"
         f"GAME LORE BIBLE (follow its NAMING, DIALOGUE & RELATIONSHIP and DON'T-FABRICATE "

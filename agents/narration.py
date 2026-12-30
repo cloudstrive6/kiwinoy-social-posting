@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from core import writer as ai
+from core import video_selection
 from core.config import CONFIG
 from core.style import HUMAN_VOICE, TAGLISH_VOICE, sanitize
 
@@ -29,7 +30,7 @@ def write_script(brief: dict[str, Any], caption: str = "") -> str:
     max_words = int(CONFIG.reels.get("narration", {}).get("max_words", 34))
     facts = "\n".join(f"- {f}" for f in brief.get("key_facts", [])[:4])
 
-    prompt = f"""Write the SPOKEN voiceover for ONE short {brief['category']} reel.
+    prompt = video_selection.SCRIPT + f"""Write the SPOKEN voiceover for ONE short {brief['category']} reel.
 
 TOPIC: {brief.get('title')}
 SUBJECT: {brief.get('subject')}
