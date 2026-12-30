@@ -12,6 +12,7 @@ draft: true
 sourceName: "ComicBook"
 sourceUrl: "https://comicbook.com/movies/feature/doomsday-just-set-up-a-captain-america-story-thats-totally-original-and-what-fans-have-been-expecting/"
 telegramMessageId: 2316
+rejected: true
 ---
 
 **Spoiler warning for Avengers: Doomsday.** Steve Rogers may be starting a new chapter. The movie's final shot of the hero shows him apparently heading into a gladiatorial battle while a crowd chants a name longtime comics readers will know: **"Nomad."** Pre-release rumors had suggested Steve would take on that persona during the film, but it only surfaces at the very end, pointing toward a bigger role for it in **Avengers: Secret Wars**.
