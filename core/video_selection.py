@@ -1,7 +1,7 @@
 """Creative choices for new drafts only. Never injected into evidence, checks or publishing."""
 
 _SELECTION = (
-    "Per-video creative selection v1. Compare two approaches for this specific video before drafting. "
+    "Per-video creative selection v1. Optional treatments [For a misconception, show a counterexample then explain why. For a puzzle, preview the result then isolate the decisive step. For scale, establish a familiar landmark then match framing across the change. For atmosphere, follow a quiet action then hold for its effect.] Keep all format, safety and approval rules. Compare two approaches for this specific video before drafting. "
     "Choose for the audience's starting knowledge, purpose, duration and available proof. Prefer comparable "
     "audience outcomes when supplied. Respect the series, language, evidence, length and format rules below. "
     "Use original wording. Reject unsupported stakes and filler. Keep this comparison internal. "
